@@ -6033,29 +6033,40 @@ def ui_pembimbing(eng, aktor):
         return
     tabel_rapi(df.rename(columns={"nama": "Nama", "divisi": "Divisi", "dibuat": "Dibuat"}), width="stretch", hide_index=True)
     with st.expander("Edit Data Pembimbing"):
-        if "_pb_target_baru" in st.session_state:                # setelah ganti nama: pilih nama barunya
+        if "_pb_target_baru" in st.session_state:                # setelah ganti nama: pilih nama barunya (nilai widget tak boleh diubah setelah dibuat)
             st.session_state["pb_target"] = st.session_state.pop("_pb_target_baru")
         target = st.selectbox("Pilih pembimbing", df["nama"], key="pb_target", on_change=_senyap)
         opsi_div = sorted(DIVISI_GEDUNG)
         div_lama = df.loc[df["nama"] == target, "divisi"].values[0]
+
         nama_pb_baru = st.text_input("Nama pembimbing", value=target, max_chars=100, key=f"pb_nama_baru_{target}", on_change=_senyap)
-        div_pb_baru = st.selectbox("Divisi", opsi_div, index=opsi_div.index(div_lama) if div_lama in opsi_div else 0,
-                                   key=f"pb_div_baru_{target}", on_change=_senyap)
-        if st.button("Simpan perubahan", key="pb_simpan_edit"):
+        if st.button("Simpan Nama", key="pb_simpan_nama"):
             try:
-                ubah_pembimbing(eng, target, nama_pb_baru, div_pb_baru, aktor)
+                ubah_pembimbing(eng, target, nama_pb_baru, div_lama, aktor)
             except ValueError as e:
                 st.error(str(e))
             except SQLAlchemyError as e:
                 st.error(pesan_db(e))
             else:
                 st.session_state["_pb_target_baru"] = " ".join(nama_pb_baru.split())
-                notif(f"Data pembimbing diperbarui ({' '.join(nama_pb_baru.split())}, {div_pb_baru}).")
+                notif(f"Nama {target} diubah menjadi {' '.join(nama_pb_baru.split())}. Pembimbing itu perlu masuk ulang bila sedang membuka aplikasi.")
                 st.rerun()
-        st.markdown("---")
+
+        div_pb_baru = st.selectbox("Divisi", opsi_div, index=opsi_div.index(div_lama) if div_lama in opsi_div else 0,
+                                   key=f"pb_div_baru_{target}", on_change=_senyap)
+        if st.button("Simpan Divisi", key="pb_simpan_divisi"):
+            try:
+                ubah_pembimbing(eng, target, target, div_pb_baru, aktor)
+            except ValueError as e:
+                st.error(str(e))
+            except SQLAlchemyError as e:
+                st.error(pesan_db(e))
+            else:
+                notif(f"Divisi {target} diubah menjadi {div_pb_baru}.")
+                st.rerun()
+
         pin_baru = st.text_input("PIN baru (6-8 angka)", on_change=_senyap, max_chars=8, type="password", key="pb_pin_baru")
-        c1, c2 = st.columns(2)
-        if c1.button("Reset PIN", key="pb_reset"):
+        if st.button("Reset PIN", key="pb_reset_pin"):
             try:
                 reset_pin_pembimbing(eng, target, pin_baru, aktor)
             except ValueError as e:
@@ -6063,15 +6074,48 @@ def ui_pembimbing(eng, aktor):
             except SQLAlchemyError as e:
                 st.error(pesan_db(e))
             else:
-                st.success("PIN diperbarui.")
-        if c2.button("Hapus Data Pembimbing", key="pb_hapus"):
-            try:
-                hapus_pembimbing(eng, target, aktor)
-            except SQLAlchemyError as e:
-                st.error(pesan_db(e))
-            else:
-                notif(f"Pembimbing {target} dihapus.")
+                notif(f"PIN {target} berhasil diperbarui.")
                 st.rerun()
+
+    with st.expander("🗑️ Hapus Data Pembimbing"):
+        nama_semua = list(df["nama"])
+
+        def _pilih_semua_hapus_pb():
+            for n in nama_semua:
+                st.session_state[f"pb_hapus_cb::{n}"] = st.session_state["pb_hapus_pilih_semua"]
+
+        st.warning("Penghapusan tidak bisa dibatalkan.")
+        st.checkbox("Pilih semua", key="pb_hapus_pilih_semua", on_change=_pilih_semua_hapus_pb)
+        with st.container(height=260):
+            for n in nama_semua:
+                st.checkbox(n, key=f"pb_hapus_cb::{n}")
+        terpilih = [n for n in nama_semua if st.session_state.get(f"pb_hapus_cb::{n}")]
+        st.caption(f"{len(terpilih)} pembimbing dipilih. Akun yang dipilih dihapus dan tidak bisa masuk lagi. "
+                   "Logbook dan paket kerja divisinya tetap tersimpan.")
+        konfirmasi = st.text_input("Ketik HAPUS (huruf besar) untuk konfirmasi", on_change=_senyap, key="pb_hapus_konfirmasi")
+        if st.button("Hapus", key="pb_hapus"):
+            if not terpilih:
+                st.error("Belum ada pembimbing yang dipilih.")
+            elif konfirmasi.strip() != "HAPUS":
+                st.error("Konfirmasi belum benar. Ketik persis: HAPUS")
+            else:
+                berhasil, gagal = [], []
+                for n in terpilih:
+                    try:
+                        hapus_pembimbing(eng, n, aktor)
+                        berhasil.append(n)
+                    except SQLAlchemyError as ex:
+                        gagal.append((n, pesan_db(ex)))
+                for n in berhasil:
+                    st.session_state.pop(f"pb_hapus_cb::{n}", None)
+                st.session_state.pop("pb_hapus_pilih_semua", None)
+                if berhasil:
+                    notif(f"{len(berhasil)} pembimbing dihapus.")
+                if gagal:
+                    for n, pesan in gagal:
+                        st.error(f"{n}: {pesan}")
+                else:
+                    st.rerun()
 
 
 def ui_audit(eng):
