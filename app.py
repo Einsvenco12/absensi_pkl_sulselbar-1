@@ -3613,7 +3613,7 @@ def form_tambah_peserta(eng):
 # IMPOR PESERTA DARI EXCEL/CSV (admin)
 # ------------------------------------------------------------------
 # Panel "Impor peserta dari Excel" di Kelola Peserta. Disembunyikan secara bawaan: ubah ke True bila dibutuhkan, lalu muat ulang aplikasi.
-FITUR_IMPOR_PESERTA = False
+FITUR_IMPOR_PESERTA = True
 
 # Singkatan unit kerja -> nama divisi di DIVISI_GEDUNG. Kolom Divisi di berkas boleh berisi nama lengkap ATAU singkatan ini.
 SINGKATAN_DIVISI = {
