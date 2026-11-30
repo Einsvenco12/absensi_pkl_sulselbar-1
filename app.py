@@ -106,7 +106,7 @@ DIVISI_GEDUNG = {
     "Divisi Syariah": "B",
     "Divisi Manajemen Risiko": "B",
     "Divisi SKAI": "B",
-    "DCS (DEKOM)": "B",
+    "Divisi DCS (DEKOM)": "B",
 }
 
 # Jendela waktu absen (WITA). Di luar jam ini absen ditolak. Izin bisa kapan saja.
@@ -3609,6 +3609,201 @@ def form_tambah_peserta(eng):
                 st.rerun()
 
 
+# ------------------------------------------------------------------
+# IMPOR PESERTA DARI EXCEL/CSV (admin)
+# ------------------------------------------------------------------
+# Panel "Impor peserta dari Excel" di Kelola Peserta. Disembunyikan secara bawaan: ubah ke True bila dibutuhkan, lalu muat ulang aplikasi.
+FITUR_IMPOR_PESERTA = False
+
+# Singkatan unit kerja -> nama divisi di DIVISI_GEDUNG. Kolom Divisi di berkas boleh berisi nama lengkap ATAU singkatan ini.
+SINGKATAN_DIVISI = {
+    "DKK": "Divisi Korporasi dan Komersial", "DRK": "Divisi Ritel dan Konsumer", "DCS": "Divisi Corporate Secretary (CORSEC)",
+    "DHC": "Divisi Human Capital", "SIMO": "Divisi SIMO", "DKA": "Divisi Keuangan dan Akuntansi", "DTR": "Divisi Treasury",
+    "DTI": "Divisi Teknologi dan Informasi", "DIB": "Divisi International Banking", "DDL": "Divisi Digitalisasi dan Layanan",
+    "DUM": "Divisi Umum", "DCS (DEKOM)": "Divisi DCS (DEKOM)", "SKK": "Divisi Kepatuhan", "DJS": "Divisi Dana dan Jasa", "DSY": "Divisi Syariah",
+    "SKMR": "Divisi Manajemen Risiko", "SKAI": "Divisi SKAI",
+}
+KOLOM_IMPOR = ["Nama", "Divisi", "Gedung", "NIM/NISN", "No Rekening", "Universitas", "Jurusan", "Kelas/Semester",
+               "Mulai PKL", "Selesai PKL"]
+_ALIAS_KOLOM_IMPOR = {
+    "nama": "Nama", "namalengkap": "Nama", "namapeserta": "Nama",
+    "divisi": "Divisi", "unitkerja": "Divisi", "unit": "Divisi",
+    "gedung": "Gedung",
+    "nimnisn": "NIM/NISN", "nim": "NIM/NISN", "nisn": "NIM/NISN", "nimnis": "NIM/NISN", "nis": "NIM/NISN",
+    "norekening": "No Rekening", "norek": "No Rekening", "rekening": "No Rekening", "nomorrekening": "No Rekening",
+    "universitas": "Universitas", "sekolah": "Universitas", "universitassekolah": "Universitas",
+    "jurusan": "Jurusan", "kelassemester": "Kelas/Semester", "kelas": "Kelas/Semester", "semester": "Kelas/Semester",
+    "mulaipkl": "Mulai PKL", "mulai": "Mulai PKL", "selesaipkl": "Selesai PKL", "selesai": "Selesai PKL",
+}
+
+
+def pin_dari_nim(nim):
+    """(pin, pesan_error). PIN awal = 6 digit terakhir NIM/NISN; kalau NIM/NISN kurang dari 6 digit, dipakai semuanya (minimal 4)."""
+    teks = re.sub(r"\s+", "", str(nim if nim is not None else ""))
+    if teks.endswith(".0"):
+        teks = teks[:-2]
+    if not teks or teks.lower() == "nan":
+        return None, "NIM/NISN kosong, PIN tidak bisa dibuat."
+    pin = teks[-6:]
+    if not pin.isdigit() or len(pin) < 4:
+        return None, "6 digit terakhir NIM/NISN harus berupa angka (minimal 4)."
+    return pin, ""
+
+
+def _rapikan_nama(teks):
+    """Huruf kapital di awal tiap kata (batas kata = spasi saja, jadi O'Brien/Salu'limbong tidak terpotong)."""
+    return " ".join(k[:1].upper() + k[1:].lower() for k in re.sub(r"\s+", " ", str(teks or "")).strip().split(" ") if k)
+
+
+def _divisi_dari_teks(teks):
+    """Nama divisi resmi dari nama lengkap atau singkatan; None kalau tidak dikenal. 'DCS (DEKOM)' dicocokkan utuh dulu (divisi sendiri,
+    Gedung B); keterangan dalam kurung lain, mis. 'DJS (PRIORITY)', diabaikan."""
+    t = re.sub(r"\s+", " ", str(teks or "")).strip()
+    for nama in DIVISI_GEDUNG:
+        if nama.lower() == t.lower():
+            return nama
+    utuh = re.sub(r"\s+", "", t).upper()
+    for singkatan, nama in SINGKATAN_DIVISI.items():
+        if re.sub(r"\s+", "", singkatan).upper() == utuh:
+            return nama
+    return SINGKATAN_DIVISI.get(re.sub(r"\(.*?\)|\s+", "", t).upper())
+
+
+def baca_berkas_impor(data: bytes, nama_berkas: str):
+    """DataFrame dengan kolom baku KOLOM_IMPOR (yang tidak ada diisi kosong). Semua sel dibaca sebagai teks supaya angka 0 di depan NIM tetap."""
+    if nama_berkas.lower().endswith(".csv"):
+        df = pd.read_csv(io.BytesIO(data), dtype=str, keep_default_na=False)
+    else:
+        df = pd.read_excel(io.BytesIO(data), dtype=str, keep_default_na=False)
+    baku = {}
+    for kol in df.columns:
+        kunci = re.sub(r"[^a-z0-9]", "", str(kol).lower())
+        if kunci in _ALIAS_KOLOM_IMPOR and _ALIAS_KOLOM_IMPOR[kunci] not in baku.values():
+            baku[kol] = _ALIAS_KOLOM_IMPOR[kunci]
+    df = df.rename(columns=baku)
+    for kol in KOLOM_IMPOR:
+        if kol not in df.columns:
+            df[kol] = ""
+    return df[KOLOM_IMPOR].astype(str)
+
+
+def siapkan_impor(df, nama_terdaftar, mulai_bawaan=None, selesai_bawaan=None):
+    """Periksa tiap baris. Mengembalikan list dict: nama, divisi, gedung, pin, rekening, universitas, jurusan, kelas, mulai, selesai,
+    dan 'error' ('' = siap disimpan). Tidak menulis apa pun ke database."""
+    terpakai = {n.strip().lower() for n in nama_terdaftar}
+    hasil = []
+    for _, r in df.iterrows():
+        nama = _rapikan_nama(r["Nama"])
+        if not nama and not str(r["Divisi"]).strip() and not str(r["NIM/NISN"]).strip():
+            continue                                                  # baris kosong
+        galat = ""
+        divisi = _divisi_dari_teks(r["Divisi"])
+        gedung = re.sub(r"(?i)gedung|\s", "", str(r["Gedung"])).upper()
+        pin, rekening, mulai, selesai = None, "", None, None
+        if not nama:
+            galat = "Nama kosong."
+        elif nama.lower() in terpakai:
+            galat = "Nama sudah terdaftar (atau dobel di berkas)."
+        elif not divisi:
+            galat = f"Divisi/unit kerja '{str(r['Divisi']).strip()}' tidak dikenal."
+        elif gedung and gedung not in ("A", "B"):
+            galat = "Gedung harus A atau B."
+        else:
+            gedung = gedung or DIVISI_GEDUNG[divisi]
+            pin, galat = pin_dari_nim(r["NIM/NISN"])
+        if not galat and str(r["No Rekening"]).strip():
+            rekening, galat = validasi_rekening(str(r["No Rekening"]))
+        if not galat:
+            try:
+                mulai = _tgl_atau_none(str(r["Mulai PKL"]).strip() or None) or mulai_bawaan
+                selesai = _tgl_atau_none(str(r["Selesai PKL"]).strip() or None) or selesai_bawaan
+                _periode_iso(mulai, selesai)
+            except ValueError as e:
+                galat = str(e)
+        if nama and not galat:
+            terpakai.add(nama.lower())
+        hasil.append({"nama": nama, "divisi": divisi or str(r["Divisi"]).strip(), "gedung": gedung, "pin": pin, "rekening": rekening,
+                      "universitas": str(r["Universitas"]).strip(), "jurusan": str(r["Jurusan"]).strip(),
+                      "kelas": str(r["Kelas/Semester"]).strip(), "mulai": mulai, "selesai": selesai, "error": galat})
+    return hasil
+
+
+def impor_peserta(eng, baris, aktor="admin"):
+    """Simpan baris yang valid (error kosong) satu per satu. Mengembalikan (jumlah_berhasil, [(nama, alasan_gagal)]).
+    Satu baris gagal (mis. nama dobel di database) tidak membatalkan yang lain."""
+    ok, gagal = 0, []
+    for b in baris:
+        if b["error"]:
+            continue
+        try:
+            add_peserta(eng, b["nama"], b["gedung"], b["divisi"], b["pin"], b["rekening"] or None, aktor=aktor,
+                        universitas=b["universitas"], jurusan=b["jurusan"], kelas_semester=b["kelas"],
+                        mulai_pkl=b["mulai"], selesai_pkl=b["selesai"])
+            ok += 1
+        except IntegrityError:
+            gagal.append((b["nama"], "sudah terdaftar"))
+        except SQLAlchemyError as e:
+            gagal.append((b["nama"], pesan_db(e)))
+    return ok, gagal
+
+
+def _template_impor_xlsx():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Peserta"
+    ws.append(KOLOM_IMPOR)
+    ws.append(["Contoh Nama Peserta", "DHC", "", "20242020013", "1302100005464375", "Universitas Contoh", "Manajemen", "Semester 7",
+               "2026-10-13", "2026-12-13"])
+    for kol, lebar in zip("ABCDEFGHIJ", (28, 34, 9, 16, 22, 24, 18, 16, 13, 13)):
+        ws.column_dimensions[kol].width = lebar
+    ws2 = wb.create_sheet("Singkatan divisi")
+    ws2.append(["Singkatan", "Divisi", "Gedung"])
+    for k, v in SINGKATAN_DIVISI.items():
+        ws2.append([k, v, DIVISI_GEDUNG[v]])
+    ws2.column_dimensions["B"].width = 40
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def panel_impor_peserta(eng):
+    with st.expander("Impor peserta dari Excel"):
+        st.caption("Unggah daftar peserta sekaligus. Kolom Divisi boleh nama lengkap atau singkatan (DHC, DKA, SKAI, dst.), Gedung boleh dikosongkan "
+                   "(otomatis dari divisi). PIN awal = 6 digit terakhir NIM/NISN (kalau kurang dari 6 digit, dipakai semuanya). "
+                   "Cek hasilnya dulu; tidak ada yang tersimpan sebelum kamu menekan Simpan.")
+        st.download_button("Unduh template", data=_template_impor_xlsx(), file_name="template_impor_peserta.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="impor_template")
+        k1, k2 = st.columns(2)
+        mulai = k1.date_input("Mulai PKL (untuk baris yang kosong)", value=None, format="DD/MM/YYYY", key="impor_mulai")
+        selesai = k2.date_input("Selesai PKL (untuk baris yang kosong)", value=None, format="DD/MM/YYYY", key="impor_selesai")
+        n = st.session_state.get("impor_n", 0)
+        berkas = st.file_uploader("Berkas Excel (.xlsx) atau CSV", type=["xlsx", "csv"], key=f"impor_berkas_{n}")
+        if berkas is None:
+            return
+        try:
+            df = baca_berkas_impor(berkas.getvalue(), berkas.name)
+        except Exception:
+            st.error("Berkas tidak bisa dibaca. Pakai template di atas.")
+            return
+        if mulai and selesai and selesai < mulai:
+            st.error("Tanggal selesai PKL tidak boleh sebelum tanggal mulai.")
+            return
+        baris = siapkan_impor(df, list_peserta(eng)["nama"].tolist(), mulai, selesai)
+        valid = [b for b in baris if not b["error"]]
+        st.dataframe(pd.DataFrame([{"Nama": b["nama"], "Divisi": b["divisi"], "Gedung": b["gedung"],
+                                    "Status": b["error"] or "Siap disimpan"} for b in baris]), hide_index=True, width="stretch")
+        st.caption(f"{len(valid)} baris siap disimpan, {len(baris) - len(valid)} bermasalah (tidak ikut disimpan; perbaiki di berkas lalu unggah ulang).")
+        if valid and st.button(f"Simpan {len(valid)} peserta", type="primary", key="impor_simpan"):
+            ok, gagal = impor_peserta(eng, valid)
+            ringkas = f"{ok} peserta berhasil diimpor."
+            if gagal:
+                ringkas += " Gagal: " + "; ".join(f"{a} ({b})" for a, b in gagal)
+            st.session_state["pesan_tambah"] = ringkas
+            st.session_state["impor_n"] = n + 1                     # kosongkan pengunggah
+            notif(f"{ok} peserta diimpor.")
+            st.rerun()
+
+
 def halaman_kelola_peserta(eng):
     st.header("Kelola Peserta PKL")
     if not admin_login():
@@ -3630,6 +3825,9 @@ def halaman_kelola_peserta(eng):
         st.success(pesan_tambah)
     if st.session_state.get("tambah_terbuka", False):
         form_tambah_peserta(eng)
+
+    if FITUR_IMPOR_PESERTA:
+        panel_impor_peserta(eng)
 
     pesan = st.session_state.pop("pesan_hapus", None)
     if pesan:
@@ -6414,7 +6612,7 @@ def halaman_login(eng, hanya_peserta=False):
                     nama = st.selectbox("Nama peserta", df["nama"], index=None, placeholder="Ketik atau pilih nama peserta")
                     _aktifkan_ketik_selectbox()
                     pin = st.text_input("PIN", type="password", max_chars=6, placeholder="Masukkan PIN kamu")
-                    st.caption("PIN = 6 digit terakhir NIM/NIS kamu.")
+                    st.caption("PIN = 6 digit terakhir NIM/NIS kamu (kalau kurang dari 6 digit, pakai semuanya).")
                     kirim = st.form_submit_button("Masuk", type="primary", width="stretch")
                 if kirim and not nama:
                     st.error("Pilih nama peserta dulu.")
