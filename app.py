@@ -10,7 +10,9 @@ Fitur:
 - Jam absen: masuk 06:00-12:30 (sampai 08:00 tidak terlambat, lewat itu terlambat), pulang 12:30-18:00 (WITA).
   Uang makan didapat saat absen pulang, termasuk yang masuknya terlambat.
   Pulang SEBELUM 16:50 = pulang awal: wajib mengisi alasan, uang makan menunggu persetujuan admin (Rekap > Pulang Awal).
-  Izin: kapan saja, dengan alasan. Tidak datang sama sekali = cukup isi izin (di Excel satu baris penuh "Izin: alasan"); tetap datang = absen biasa.
+  Izin: pilih "Izin sebentar" (hari ini, wajib sudah absen masuk, belum pulang) atau "Izin tidak masuk" (hari ini sampai 30 hari ke depan,
+  belum absen masuk). Keduanya wajib alasan + foto wajah, tetapi foto boleh di mana saja (tanpa cek radius gedung).
+  Izin tidak masuk = di Excel satu baris penuh "Izin: alasan"; izin sebentar = tetap hadir, alasan di kolom Izin.
   Pilihan Cuti sudah dihapus dari halaman absen (catatan cuti lama tetap terbaca di rekap).
 - Uang makan Rp15.000 saat absen pulang berhasil (pulang awal: setelah alasannya disetujui admin)
 - Blokir absen dobel di hari yang sama
@@ -2815,8 +2817,16 @@ def proses_absen(eng, nama, peserta, jenis, foto_bytes, lat, lon, akurasi=None, 
                   pulang_awal=awal, tinjau_status="menunggu" if awal else None)
 
 
-def proses_tidak_hadir(eng, nama, jenis, tgl, alasan, now=None):
-    """Izin / cuti (tgl = date). Aturan bersama untuk website dan aplikasi native."""
+KATEGORI_IZIN = {"sebentar": "Izin sebentar", "tidak_masuk": "Izin tidak masuk"}
+
+
+def proses_tidak_hadir(eng, nama, jenis, tgl, alasan, now=None, kategori=None, foto_bytes=None,
+                       lat=None, lon=None, akurasi=None, gedung=None):
+    """Izin / cuti (tgl = date). Aturan bersama untuk website dan aplikasi native.
+    kategori (hanya untuk izin dari form): 'sebentar' = keluar sebentar di hari yang sama, wajib sudah absen masuk dan belum
+    absen pulang; 'tidak_masuk' = tidak datang sama sekali (hari ini atau sampai 30 hari ke depan), tidak boleh sudah
+    absen masuk hari itu. Keduanya wajib foto berwajah (foto_bytes) tetapi TIDAK wajib di dalam area gedung: lokasi
+    (lat/lon) hanya dicatat bila ada. kategori=None = perilaku lama tanpa foto (cuti, data lama, tes)."""
     label = jenis.capitalize()
     now = now or datetime.now(WITA)
     teks = " ".join((alasan or "").split())
@@ -2838,15 +2848,50 @@ def proses_tidak_hadir(eng, nama, jenis, tgl, alasan, now=None):
         return _hasil("warning", "Kamu sudah absen masuk pada tanggal itu, jadi tidak bisa mengajukan cuti.")
     if jenis == "izin" and ada_catatan(eng, nama, tanggal, "cuti"):
         return _hasil("warning", "Kamu cuti pada tanggal itu, jadi tidak perlu mengajukan izin.")
+    if kategori is not None:
+        if kategori not in KATEGORI_IZIN:
+            return _hasil("error", "Jenis izin tidak dikenal.")
+        hari_ini = now.strftime("%Y-%m-%d")
+        if kategori == "sebentar":
+            if tanggal != hari_ini:
+                return _hasil("error", "Izin sebentar hanya untuk hari ini. Untuk tanggal lain pilih Izin tidak masuk.")
+            if not sudah_berhasil(eng, nama, tanggal, "masuk"):
+                return _hasil("warning", "Izin sebentar hanya untuk yang sudah absen masuk hari ini. Kalau tidak datang sama sekali, "
+                                         "pilih Izin tidak masuk.")
+            if sudah_berhasil(eng, nama, tanggal, "pulang"):
+                return _hasil("warning", "Kamu sudah absen pulang hari ini, jadi tidak perlu izin sebentar.")
+        elif sudah_berhasil(eng, nama, tanggal, "masuk"):
+            return _hasil("warning", "Kamu sudah absen masuk pada tanggal itu. Kalau hanya keluar sebentar, pilih Izin sebentar.")
+        if not foto_bytes:
+            return _hasil("error", "Foto belum diambil. Izin wajib disertai foto.")
+        wajah_ok, pesan_wajah = periksa_wajah(foto_bytes)
+        if not wajah_ok:
+            return _hasil("error", f"📷 {pesan_wajah} Ambil foto lagi.", alasan="wajah")
+    jarak = None
+    if lat is not None and lon is not None and gedung in GEDUNG_COORD:
+        jarak = cek_lokasi(lat, lon, gedung)[1]                  # hanya dicatat; izin tidak dibatasi radius gedung
+    foto_simpan, path_foto, di_storage = None, None, False
+    if kategori is not None:                                     # foto disimpan seperti absen berhasil, hanya cap waktunya (tanpa alamat gedung)
+        foto_kecil = kompres_foto(foto_bytes, [teks_foto(now, gedung or "A")[0]])
+        nama_berkas = re.sub(r"[^A-Za-z0-9]+", "_", nama).strip("_") or "peserta"
+        path_foto = f"{hari_ini}/{nama_berkas}_izin_{now.strftime('%H%M%S')}.jpg"
+        di_storage = simpan_foto_storage(path_foto, foto_kecil)
+        foto_simpan = None if di_storage else foto_kecil
     try:
         simpan_absen(
             eng, nama=nama, tanggal=tanggal, jam=now.strftime("%H:%M:%S"),
             jenis=jenis, status=jenis, uang_makan=0, alasan=teks,
+            lat=lat, lon=lon, akurasi=akurasi, jarak=jarak,
+            foto=foto_simpan, foto_path=path_foto if di_storage else None,
         )
     except IntegrityError:
+        if di_storage and path_foto and not foto_dipakai(eng, path_foto):
+            hapus_foto_storage([path_foto])
         return _hasil("warning", f"Kamu sudah mengajukan {jenis} untuk {tgl_indonesia(tgl)}.")
     except SQLAlchemyError:
         return _hasil("error", f"{label} gagal disimpan karena gangguan database. Coba lagi sebentar lagi atau hubungi admin.")
+    if kategori is not None:
+        label = KATEGORI_IZIN[kategori]
     return _hasil("success", f"✅ {label} untuk {tgl_indonesia(tgl)} tersimpan.")
 
 
@@ -2918,25 +2963,47 @@ def _form_absen(eng, nama, peserta, jenis, now, sh):
         _tampilkan_hasil(hasil)
 
 
-def _form_tidak_hadir(eng, nama, now, jenis):
-    """Form izin: bisa kapan saja, tanpa lokasi/foto, wajib mengisi alasan. Pilihan Cuti sudah tidak ditawarkan; izin
-    mencakup keduanya: kalau pada tanggal itu peserta tidak absen masuk, di Excel hari itu tercatat Izin satu baris penuh
-    beserta alasannya; kalau peserta tetap datang (mis. hanya keluar sebentar), tetap absen masuk dan pulang seperti biasa."""
-    label = jenis.capitalize()
-    st.caption("Kalau kamu tidak bisa datang sama sekali pada tanggal itu, cukup isi izin ini dan tidak perlu absen. Di laporan Excel "
-               "hari itu tercatat Izin beserta alasanmu. Kalau kamu tetap datang (misalnya hanya keluar sebentar), tetap absen masuk "
-               "dan pulang seperti biasa.")
-    tgl = st.date_input(
-        f"Tanggal {jenis}", value=now.date(), min_value=now.date(), max_value=now.date() + timedelta(days=30),
-        key=f"{jenis}_tanggal",
-    )
+def _form_tidak_hadir(eng, nama, now, jenis, peserta=None, sh=None):
+    """Form izin: pilih Izin sebentar (keluar sebentar, sudah absen masuk) atau Izin tidak masuk (tidak datang), isi alasan,
+    lalu ambil foto. Foto wajib berwajah tetapi boleh di mana saja (tidak harus di dalam area gedung)."""
+    kategori_label = st.selectbox("Jenis izin", list(KATEGORI_IZIN.values()), key="izin_kategori", on_change=_senyap)
+    kategori = next(k for k, v in KATEGORI_IZIN.items() if v == kategori_label)
+    if kategori == "sebentar":
+        st.caption("Untuk keluar sebentar saat jam kerja. Kamu harus sudah absen masuk dan belum absen pulang. Tetap absen pulang seperti biasa.")
+        if sh is not None and sh["masuk"] is None:
+            st.warning("Kamu belum absen masuk hari ini. Kalau tidak datang sama sekali, pilih Izin tidak masuk.")
+            return
+        if sh is not None and sh["pulang"] is not None:
+            st.warning("Kamu sudah absen pulang hari ini, jadi tidak perlu izin sebentar.")
+            return
+        tgl = now.date()
+        st.caption(f"Tanggal: {tgl_indonesia(tgl)}")
+    else:
+        st.caption("Untuk tidak datang sama sekali. Di laporan Excel hari itu tercatat Izin beserta alasanmu dan tidak perlu absen.")
+        tgl = st.date_input(
+            "Tanggal izin", value=now.date(), min_value=now.date(), max_value=now.date() + timedelta(days=30),
+            key=f"{jenis}_tanggal",
+        )
     alasan = st.text_area(
-        f"Alasan {jenis}", max_chars=300, height=110, key=f"{jenis}_alasan",
-        placeholder="Contoh: ke kampus untuk bimbingan, sakit, keperluan keluarga..." if jenis == "izin"
-        else "Contoh: sakit, acara keluarga, ujian kampus...",
+        "Alasan izin", max_chars=300, height=110, key=f"{jenis}_alasan", on_change=_senyap,
+        placeholder="Contoh: ke kampus untuk bimbingan, sakit, keperluan keluarga...",
     )
-    if st.button(f"Kirim {label}", type="primary", width="stretch", key=f"btn_{jenis}"):
-        _tampilkan_hasil(proses_tidak_hadir(eng, nama, jenis, tgl, alasan))
+    lokasi = get_geolocation()
+    coords = (lokasi or {}).get("coords")
+    st.markdown('<span class="tl-slot"></span>', unsafe_allow_html=True)
+    st.caption("Ambil foto wajahmu sebagai bukti. Foto boleh diambil di mana saja, tidak harus di dalam area gedung.")
+    foto = st.camera_input("Foto selfie untuk izin", key="foto_izin", on_change=_senyap)
+    if st.button("Kirim Izin", type="primary", width="stretch", key=f"btn_{jenis}", on_click=_senyap):
+        if len(" ".join((alasan or "").split())) < 5:
+            st.error("Alasan izin wajib diisi (minimal 5 karakter).")
+            return
+        if foto is None:
+            st.error("Foto belum diambil. Izin wajib disertai foto.")
+            return
+        _tampilkan_hasil(proses_tidak_hadir(
+            eng, nama, jenis, tgl, alasan, kategori=kategori, foto_bytes=foto.getvalue(),
+            lat=(coords or {}).get("latitude"), lon=(coords or {}).get("longitude"), akurasi=(coords or {}).get("accuracy"),
+            gedung=(peserta or {}).get("gedung")))
 
 
 def _senyap():
@@ -2980,7 +3047,7 @@ def tab_absen(eng, nama, peserta):
         mode = st.radio("Jenis absen", ["Masuk", "Pulang", "Izin"], horizontal=True,
                         key="mode_absen", label_visibility="collapsed")
         if mode == "Izin":
-            _form_tidak_hadir(eng, nama, now, "izin")
+            _form_tidak_hadir(eng, nama, now, "izin", peserta, sh)
         else:
             _form_absen(eng, nama, peserta, mode.lower(), now, sh)
 
@@ -2993,10 +3060,13 @@ def tab_riwayat(eng, nama):
             st.info("Belum ada riwayat absen.")
             return
         html = ""
+        tgl_masuk = {r["tanggal"] for r in rows if r["jenis"] == "masuk" and r["status"] == "berhasil"}
         for r in rows:
             d = datetime.strptime(r["tanggal"], "%Y-%m-%d").date()
             if r["jenis"] in ("izin", "cuti"):
                 label = r["jenis"].capitalize()
+                if r["jenis"] == "izin":                                  # sudah absen masuk di hari itu = izin sebentar
+                    label = KATEGORI_IZIN["sebentar" if r["tanggal"] in tgl_masuk else "tidak_masuk"]
                 info = f"{label} • {esc(str(r['alasan'] or '-'))}"
                 ket, kelas = label, r["jenis"]
             else:
@@ -5847,8 +5917,9 @@ def _daftar_foto_catatan(eng, milik):
         unduh_foto_paralel([r["foto_path"] for r in milik])
 
     for r in milik:
-        ikon = "✅" if r["status"] == "berhasil" else "❌"
-        judul = f"{ikon} {r['jam']} • {r['jenis']} • {(r['jarak'] or 0):.0f} m"
+        ikon = "✅" if r["status"] in ("berhasil", "izin") else "❌"
+        jarak_txt = "lokasi bebas" if r["jenis"] == "izin" and r["jarak"] is None else f"{(r['jarak'] or 0):.0f} m"
+        judul = f"{ikon} {r['jam']} • {r['jenis']} • {jarak_txt}"
         with st.expander(judul):
             isi = ambil_foto(None, r["foto_path"])                                   # dari Storage (di-cache 10 menit)
             if not isi and r["ada_foto_db"]:
@@ -5857,7 +5928,7 @@ def _daftar_foto_catatan(eng, milik):
                 st.image(isi, width=170)
                 st.caption("Disimpan di Supabase Storage" if r["foto_path"] else "Disimpan di database")
             else:
-                st.caption("Absen gagal lokasi: foto tidak disimpan." if r["status"] != "berhasil" else "Foto tidak tersedia.")
+                st.caption("Absen gagal lokasi: foto tidak disimpan." if r["status"] not in ("berhasil", "izin") else "Foto tidak tersedia.")
 
 
 def halaman_foto(eng):
@@ -5865,9 +5936,9 @@ def halaman_foto(eng):
     if not admin_login():
         return
     tgl = st.date_input("Tanggal", value=datetime.now(WITA).date())
-    rows = [r for r in get_absensi_hari_foto(eng, tgl.strftime("%Y-%m-%d")) if r["jenis"] not in ("izin", "cuti")]
+    rows = [r for r in get_absensi_hari_foto(eng, tgl.strftime("%Y-%m-%d")) if r["jenis"] != "cuti"]
     if not rows:
-        st.info("Tidak ada absen masuk/pulang di tanggal ini.")
+        st.info("Tidak ada absen masuk/pulang/izin di tanggal ini.")
         return
 
     daftar_nama = sorted({r["nama"] for r in rows})
