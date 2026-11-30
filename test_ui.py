@@ -213,3 +213,33 @@ def test_durasi_logbook_muncul_hanya_bila_paket_dipilih(ui):
     assert at.number_input(key="lb_durasi")
     at.selectbox(key="lb_paket").set_value(None).run()
     assert not at.number_input
+
+
+def test_admin_edit_dan_hapus_pembimbing_seperti_peserta(ui):
+    A.add_pembimbing(ui, "Pak Anto", "Divisi Umum", "246810")
+    A.add_pembimbing(ui, "Bu Sari", "Divisi Umum", "135790")
+    at = jalan(peran="admin", admin_ok=True, menu_admin="Proyek", menu_proyek="Pembimbing")
+    tanpa_error(at)
+    at.selectbox(key="pb_target").set_value("Pak Anto").run()
+    at.selectbox(key="pb_div_baru_Pak Anto").set_value("Divisi Kepatuhan").run()
+    at.button(key="pb_simpan_divisi").click().run()
+    tanpa_error(at)
+    assert A.get_pembimbing(ui, "Pak Anto")["divisi"] == "Divisi Kepatuhan"
+    at.text_input(key="pb_nama_baru_Pak Anto").set_value("Pak Antonius").run()
+    at.button(key="pb_simpan_nama").click().run()
+    tanpa_error(at)
+    assert A.get_pembimbing(ui, "Pak Antonius") is not None and A.get_pembimbing(ui, "Pak Anto") is None
+    at.text_input(key="pb_pin_baru").set_value("11223344").run()
+    at.button(key="pb_reset_pin").click().run()
+    tanpa_error(at)
+    assert A.cek_pin_pembimbing(ui, "Pak Antonius", "11223344")
+    # hapus: butuh pilihan dan konfirmasi HAPUS
+    at.button(key="pb_hapus").click().run()
+    assert any("Belum ada pembimbing" in e.value for e in at.error)
+    at.checkbox(key="pb_hapus_cb::Bu Sari").check().run()
+    at.button(key="pb_hapus").click().run()
+    assert any("Konfirmasi belum benar" in e.value for e in at.error) and A.get_pembimbing(ui, "Bu Sari") is not None
+    at.text_input(key="pb_hapus_konfirmasi").set_value("HAPUS").run()
+    at.button(key="pb_hapus").click().run()
+    tanpa_error(at)
+    assert A.get_pembimbing(ui, "Bu Sari") is None and A.get_pembimbing(ui, "Pak Antonius") is not None
