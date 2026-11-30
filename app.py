@@ -4051,7 +4051,7 @@ CSS_REKAP = """
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(1) { flex: 0.5 1 0 !important; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(2) { flex: 1.4 1 0 !important; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(3) { flex: 1.5 1 0 !important; }
-.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(4) { flex: 1.2 1 0 !important; }
+.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(4) { flex: 2 1 0 !important; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(5) { flex: 0.9 1 0 !important; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(6) { flex: 2 1 0 !important; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(7) { flex: 1.5 1 0 !important; }
@@ -4060,6 +4060,9 @@ CSS_REKAP = """
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) > [data-testid="stVerticalBlock"] { flex-direction: row !important; align-items: center !important; justify-content: center; gap: 4px !important; flex-wrap: nowrap !important; width: 100%; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(.rk-v) { flex: 1 1 auto; width: auto !important; min-width: 0; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(button) { flex: 0 0 26px; width: 26px !important; }
+/* kolom Status: teks (mis. "Izin: Tidak Hadir") boleh turun baris supaya tidak terpotong tombol kamera di sebelahnya */
+.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(4) .rk-v { white-space: normal; line-height: 1.25; word-break: break-word; }
+.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(4) [data-testid="stMarkdownContainer"] { overflow: visible; }
 .st-key-adminbody .st-key-detail_tabel button[kind="secondary"] { color: var(--biru) !important; }
 .st-key-adminbody .st-key-detail_tabel button[kind="secondary"] [data-testid="stIconMaterial"] { font-size: 15px !important; }
 /* pop-up foto absen: lebarnya sedikit lebih dari setengah lebar layar (HP), maksimal 380px di layar lebar */
