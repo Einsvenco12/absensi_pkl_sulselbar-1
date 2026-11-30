@@ -3001,7 +3001,6 @@ def _form_tidak_hadir(eng, nama, now, jenis, peserta=None, sh=None):
     lokasi = get_geolocation()
     coords = (lokasi or {}).get("coords")
     st.markdown('<span class="tl-slot"></span>', unsafe_allow_html=True)
-    _chip_lokasi(coords, wajib=False)
     st.caption("Foto wajah sebagai bukti, boleh di mana saja.")
     foto = st.camera_input("Foto selfie", key="foto_izin", on_change=_senyap, label_visibility="collapsed")
     if st.button("Kirim Izin", type="primary", width="stretch", key=f"btn_{jenis}", on_click=_senyap):
