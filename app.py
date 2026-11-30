@@ -3329,13 +3329,17 @@ def _lb_tulis(eng, nama, peserta, now):
         if pesan[1]:
             st.info(pesan[1])
     opsi = _opsi_paket(eng, peserta["divisi"])
+    # Pilihan paket di LUAR form supaya kolom durasi bisa muncul/hilang langsung saat paket dipilih (isian dalam st.form tidak memicu rerun).
+    paket_id = st.selectbox("Paket kerja (opsional)", list(opsi), format_func=opsi.get, key="lb_paket")
+    if paket_id is None:
+        st.caption("Kegiatan di luar paket kerja tidak perlu durasi dan tidak dihitung dalam progres.")
     with st.form("form_logbook"):
         tgl = st.date_input("Tanggal kegiatan", value=_hari_kerja_sebelum(now.date()), key="lb_tgl",
                             min_value=now.date() - timedelta(days=14), max_value=now.date())
-        paket_id = st.selectbox("Paket kerja (opsional)", list(opsi), format_func=opsi.get, key="lb_paket")
         uraian = st.text_area("Apa yang kamu kerjakan?", max_chars=1000, height=130, key="lb_uraian",
                               placeholder="Contoh: Menyusun rekap data nasabah bulan Oktober dan memeriksa kesesuaian angkanya")
-        durasi = st.number_input("Durasi (jam)", min_value=0.5, max_value=10.0, value=4.0, step=0.5, key="lb_durasi")
+        durasi = (st.number_input("Durasi (jam)", min_value=0.5, max_value=10.0, value=4.0, step=0.5, key="lb_durasi")
+                  if paket_id is not None else 0.0)
         kirim = st.form_submit_button("Ajukan ke pembimbing", type="primary", width="stretch", key="lb_kirim")
     if kirim:
         try:
@@ -3365,13 +3369,13 @@ def _lb_daftar(eng, nama, peserta, now):
     c[2].metric("Ditolak", int((df["status"] == "ditolak").sum()))
     html = ""
     for r in df.itertuples():
-        paket_txt = f"{esc(r.kode_paket)} • " if isinstance(r.kode_paket, str) else ""
+        paket_txt = f"{esc(r.kode_paket)} • {r.durasi_jam:g} jam" if isinstance(r.kode_paket, str) else "Di luar paket kerja"
         uraian = esc(r.uraian[:90]) + ("…" if len(r.uraian) > 90 else "")
         extra = ""
         if r.status == "ditolak" and isinstance(r.catatan_peninjau, str):
             extra = f'<div class="m" style="color:#c0392b">Catatan pembimbing: {esc(r.catatan_peninjau)}</div>'
         html += (f'<div class="pr-row"><div><div class="d">{tgl_indonesia(date.fromisoformat(r.tanggal))}</div>'
-                 f'<div class="m">{paket_txt}{r.durasi_jam:g} jam</div><div class="m">{uraian}</div>{extra}</div>'
+                 f'<div class="m">{paket_txt}</div><div class="m">{uraian}</div>{extra}</div>'
                  f'<div class="r">{_chip(r.status)}</div></div>')
     st.markdown(html, unsafe_allow_html=True)
 
@@ -3385,8 +3389,10 @@ def _lb_daftar(eng, nama, peserta, now):
     opsi = _opsi_paket(eng, peserta["divisi"])
     idx = list(opsi).index(int(row["paket_id"])) if pd.notna(row["paket_id"]) and int(row["paket_id"]) in opsi else 0
     uraian_baru = st.text_area("Uraian", on_change=_senyap, value=row["uraian"], key=f"lb_u_{pilih}", max_chars=1000, height=120)
-    durasi_baru = st.number_input("Durasi (jam)", on_change=_senyap, min_value=0.5, max_value=10.0, value=float(row["durasi_jam"]), step=0.5, key=f"lb_d_{pilih}")
     paket_baru = st.selectbox("Paket kerja", list(opsi), index=idx, format_func=opsi.get, key=f"lb_p_{pilih}", on_change=_senyap)
+    durasi_baru = (st.number_input("Durasi (jam)", on_change=_senyap, min_value=0.5, max_value=10.0,
+                                   value=min(10.0, max(0.5, float(row["durasi_jam"]) or 4.0)), step=0.5, key=f"lb_d_{pilih}")
+                   if paket_baru is not None else 0.0)
     k1, k2 = st.columns(2)
     if k1.button("Simpan dan ajukan ulang", key=f"lb_simpan_{pilih}", type="primary", width="stretch"):
         try:
@@ -3421,7 +3427,8 @@ def _baris_progres_html(r):
 
 def _lb_progres(eng, nama, peserta, now):
     saya = daftar_logbook(eng, nama=nama, status="disetujui", limit=1000)
-    st.metric("Jam logbook yang sudah disetujui (kamu)", f"{saya['durasi_jam'].sum():g}")
+    saya = saya[saya["paket_id"].notna()]                                 # hanya kegiatan paket kerja yang punya durasi
+    st.metric("Jam paket kerja yang sudah disetujui (kamu)", f"{saya['durasi_jam'].sum():g}")
     hasil = progres_divisi(eng, peserta["divisi"], now.date())
     if hasil.empty:
         st.info("Pembimbing belum menyusun paket kerja untuk divisimu.")
@@ -4851,8 +4858,9 @@ def tambah_logbook(eng, nama, tanggal, uraian, durasi, paket_id=None, now=None):
         pes = c.execute(select(peserta_t.c.id, peserta_t.c.divisi).where(peserta_t.c.nama == nama)).first()
         if pes is None:
             raise ValueError("Peserta tidak ditemukan.")
-        errs = proyek.validasi_logbook(tanggal, now.date(), uraian, float(durasi), _jam_logbook_hari(c, nama, tanggal.isoformat()), HARI_LIBUR,
-                                     libur_khusus=HARI_LIBUR_KHUSUS)
+        durasi = float(durasi) if paket_id is not None else 0.0          # durasi hanya dicatat untuk kegiatan paket kerja
+        errs = proyek.validasi_logbook(tanggal, now.date(), uraian, durasi, _jam_logbook_hari(c, nama, tanggal.isoformat()), HARI_LIBUR,
+                                     libur_khusus=HARI_LIBUR_KHUSUS, butuh_durasi=paket_id is not None)
         salah_paket = _cek_paket_divisi(c, paket_id, pes[1])
         if salah_paket:
             errs.append(salah_paket)
@@ -4881,9 +4889,10 @@ def ubah_logbook(eng, logbook_id, nama, uraian, durasi, paket_id=None, now=None)
     now = now or datetime.now(WITA)
     with eng.begin() as c:
         lama = _logbook_milik(c, logbook_id, nama)
-        errs = proyek.validasi_logbook(_tgl(lama["tanggal"]), now.date(), uraian, float(durasi),
+        durasi = float(durasi) if paket_id is not None else 0.0
+        errs = proyek.validasi_logbook(_tgl(lama["tanggal"]), now.date(), uraian, durasi,
                                        _jam_logbook_hari(c, nama, lama["tanggal"], kecuali_id=logbook_id), HARI_LIBUR, maks_mundur=10_000,
-                                       libur_khusus=HARI_LIBUR_KHUSUS)
+                                       libur_khusus=HARI_LIBUR_KHUSUS, butuh_durasi=paket_id is not None)
         salah_paket = _cek_paket_divisi(c, paket_id, lama["divisi"])
         if salah_paket:
             errs.append(salah_paket)
@@ -5796,7 +5805,7 @@ def ui_tinjau_logbook(eng, divisi_scope, aktor, peran):
     for r in df.itertuples():
         with st.container(border=True):
             paket = f" • paket {r.kode_paket}" if isinstance(r.kode_paket, str) else ""
-            st.markdown(f"**{r.nama}** • {r.divisi} • {tgl_indonesia(date.fromisoformat(r.tanggal))} • {r.durasi_jam:g} jam{paket}")
+            st.markdown(f"**{r.nama}** • {r.divisi} • {tgl_indonesia(date.fromisoformat(r.tanggal))}{f' • {r.durasi_jam:g} jam' if isinstance(r.kode_paket, str) else ''}{paket}")
             st.write(r.uraian)
             if r.tanpa_absensi:
                 st.warning("Tidak ada absen masuk berhasil pada tanggal ini.")
