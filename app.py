@@ -2049,6 +2049,9 @@ html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"] {
 .pr-stat b { display: block; font-size: 22px; margin-top: 4px; }
 .pr-stat span { font-size: 13px; }
 .st-key-pagebody [data-testid="stButton"] button[kind="primary"] { background: #0a5a8f; border: 0; border-radius: 14px; }
+.lok-chip { display: inline-block; font-size: 12.5px; font-weight: 600; line-height: 1.3; padding: 5px 12px; border-radius: 999px;
+  background: #e3f5ec; color: #14804f; margin: 2px 0 6px; }
+.lok-chip.tunggu { background: #eaf1f8; color: #4a6a85; }
 
 /* ---------- layar laptop / PC (min. 900px): halaman peserta lebih lebar, tetap SATU kolom.
    HP dan tablet kecil (di bawah 900px) tidak terpengaruh sama sekali. ---------- */
@@ -2901,16 +2904,28 @@ def _tampilkan_hasil(hasil):
         (st.info if hasil.get("info_gaya") == "info" else st.caption)(hasil["info"])
 
 
+def _chip_lokasi(coords, wajib=True):
+    """Status lokasi satu baris (chip kecil). Kotak peringatan penuh hanya untuk masalah yang harus ditindak (akurasi rendah)."""
+    if coords and wajib and (coords.get("accuracy") or 0) > MAKS_AKURASI_METER:
+        st.warning(f"📡 Akurasi lokasi rendah (±{coords['accuracy']:.0f} m; perlu ±{MAKS_AKURASI_METER} m). "
+                   "Pindah ke tempat terbuka dan tunggu GPS menyesuaikan.")
+    elif coords:
+        st.markdown(f'<span class="lok-chip">📡 {"Lokasi terdeteksi" if wajib else "Lokasi tercatat"} ±{coords.get("accuracy", 0):.0f} m</span>',
+                    unsafe_allow_html=True)
+    elif wajib:
+        st.markdown('<span class="lok-chip tunggu">📡 Menunggu lokasi... pilih Izinkan saat diminta</span>', unsafe_allow_html=True)
+    else:
+        st.markdown('<span class="lok-chip tunggu">📍 Lokasi tidak wajib</span>', unsafe_allow_html=True)
+
+
 def _form_absen(eng, nama, peserta, jenis, now, sh):
     """Form absen masuk / pulang: hanya di jendela waktunya, wajib di area gedung + selfie."""
     buka, tutup = (JAM_MASUK_BUKA, JAM_MASUK_TUTUP) if jenis == "masuk" else (JAM_PULANG_BUKA, JAM_PULANG_TUTUP)
     rentang = f"{buka.strftime('%H:%M')}-{tutup.strftime('%H:%M')}"
     if jenis == "masuk":
-        st.caption(f"Jam absen masuk: {rentang} WITA (tidak terlambat sampai {BATAS_TEPAT_WAKTU.strftime('%H:%M')}, "
-                   "lewat itu dihitung terlambat)")
+        st.caption(f"Jam absen {rentang} WITA • tepat waktu sampai {BATAS_TEPAT_WAKTU.strftime('%H:%M')}")
     else:
-        st.caption(f"Jam absen pulang: {rentang} WITA. Pulang sebelum {JAM_PULANG_NORMAL.strftime('%H:%M')} wajib mengisi alasan, "
-                   "dan uang makan baru diberikan setelah admin menyetujui alasanmu.")
+        st.caption(f"Jam absen {rentang} WITA")
 
     if sh["cuti"] is not None and sh["masuk"] is None:
         st.warning(f"Kamu cuti hari ini ({sh['cuti']['alasan']}), jadi tidak bisa absen {jenis}.")
@@ -2930,22 +2945,16 @@ def _form_absen(eng, nama, peserta, jenis, now, sh):
     # Penanda "tanpa layar putih" untuk muatan ulang akibat GPS dipasang di main() (sejak awal eksekusi). Elemen ini hanya penjaga posisi
     # (selalu ada) supaya kamera di bawahnya tidak dipasang ulang.
     st.markdown('<span class="tl-slot"></span>', unsafe_allow_html=True)
-    if coords and (coords.get("accuracy") or 0) > MAKS_AKURASI_METER:
-        st.warning(f"📡 Akurasi lokasi masih rendah (±{coords['accuracy']:.0f} m, perlu ±{MAKS_AKURASI_METER} m atau lebih baik). "
-                   "Tunggu GPS menyesuaikan atau pindah ke tempat terbuka.")
-    elif coords:
-        st.success(f"📡 Lokasi terdeteksi (akurasi ±{coords.get('accuracy', 0):.0f} m)")
-    else:
-        st.info("Menunggu lokasi... klik **Allow/Izinkan** saat browser meminta akses lokasi.")
+    _chip_lokasi(coords)
 
     alasan_pulang = None
     if jenis == "pulang" and pulang_awal(now):
-        st.warning(f"Sekarang belum pukul {JAM_PULANG_NORMAL.strftime('%H:%M')} WITA, jadi ini dihitung **pulang awal**. "
-                   "Isi alasannya. Uang makan hari ini baru diberikan kalau admin menyetujui.")
-        alasan_pulang = st.text_area("Alasan pulang lebih awal", max_chars=300, height=100, key="alasan_pulang", on_change=_senyap,
-                                     placeholder="Contoh: ada bimbingan di kampus, sakit, keperluan keluarga...")
-    st.caption("Posisikan wajahmu di dalam bingkai oval, lalu ambil foto. Foto tanpa wajah tidak diterima.")
-    foto = st.camera_input("Foto selfie untuk absen", key=f"foto_{jenis}", on_change=_senyap)
+        st.warning(f"Pulang sebelum {JAM_PULANG_NORMAL.strftime('%H:%M')} dihitung pulang awal. Isi alasan; "
+                   "uang makan menunggu persetujuan admin.")
+        alasan_pulang = st.text_area("Alasan pulang awal", max_chars=300, height=68, key="alasan_pulang", on_change=_senyap,
+                                     placeholder="Contoh: bimbingan di kampus, sakit")
+    st.caption("Posisikan wajah di dalam oval.")
+    foto = st.camera_input("Foto selfie", key=f"foto_{jenis}", on_change=_senyap, label_visibility="collapsed")
 
     if st.button(f"Absen {jenis.capitalize()} Sekarang", type="primary", width="stretch", key=f"btn_{jenis}", on_click=_senyap):
         if not coords:
@@ -2969,7 +2978,6 @@ def _form_tidak_hadir(eng, nama, now, jenis, peserta=None, sh=None):
     kategori_label = st.selectbox("Jenis izin", list(KATEGORI_IZIN.values()), key="izin_kategori", on_change=_senyap)
     kategori = next(k for k, v in KATEGORI_IZIN.items() if v == kategori_label)
     if kategori == "sebentar":
-        st.caption("Untuk keluar sebentar saat jam kerja. Kamu harus sudah absen masuk dan belum absen pulang. Tetap absen pulang seperti biasa.")
         if sh is not None and sh["masuk"] is None:
             st.warning("Kamu belum absen masuk hari ini. Kalau tidak datang sama sekali, pilih Izin tidak masuk.")
             return
@@ -2977,22 +2985,23 @@ def _form_tidak_hadir(eng, nama, now, jenis, peserta=None, sh=None):
             st.warning("Kamu sudah absen pulang hari ini, jadi tidak perlu izin sebentar.")
             return
         tgl = now.date()
-        st.caption(f"Tanggal: {tgl_indonesia(tgl)}")
+        st.caption(f"Keluar sebentar hari ini, {tgl_indonesia(tgl)}. Tetap absen pulang seperti biasa.")
     else:
-        st.caption("Untuk tidak datang sama sekali. Di laporan Excel hari itu tercatat Izin beserta alasanmu dan tidak perlu absen.")
+        st.caption("Tidak datang sama sekali. Di laporan tercatat Izin beserta alasanmu.")
         tgl = st.date_input(
             "Tanggal izin", value=now.date(), min_value=now.date(), max_value=now.date() + timedelta(days=30),
             key=f"{jenis}_tanggal",
         )
     alasan = st.text_area(
-        "Alasan izin", max_chars=300, height=110, key=f"{jenis}_alasan", on_change=_senyap,
-        placeholder="Contoh: ke kampus untuk bimbingan, sakit, keperluan keluarga...",
+        "Alasan izin", max_chars=300, height=68, key=f"{jenis}_alasan", on_change=_senyap,
+        placeholder="Contoh: bimbingan di kampus, sakit",
     )
     lokasi = get_geolocation()
     coords = (lokasi or {}).get("coords")
     st.markdown('<span class="tl-slot"></span>', unsafe_allow_html=True)
-    st.caption("Ambil foto wajahmu sebagai bukti. Foto boleh diambil di mana saja, tidak harus di dalam area gedung.")
-    foto = st.camera_input("Foto selfie untuk izin", key="foto_izin", on_change=_senyap)
+    _chip_lokasi(coords, wajib=False)
+    st.caption("Foto wajah sebagai bukti, boleh di mana saja.")
+    foto = st.camera_input("Foto selfie", key="foto_izin", on_change=_senyap, label_visibility="collapsed")
     if st.button("Kirim Izin", type="primary", width="stretch", key=f"btn_{jenis}", on_click=_senyap):
         if len(" ".join((alasan or "").split())) < 5:
             st.error("Alasan izin wajib diisi (minimal 5 karakter).")
@@ -6404,6 +6413,7 @@ def halaman_login(eng, hanya_peserta=False):
                     nama = st.selectbox("Nama peserta", df["nama"], index=None, placeholder="Ketik atau pilih nama peserta")
                     _aktifkan_ketik_selectbox()
                     pin = st.text_input("PIN", type="password", max_chars=6, placeholder="Masukkan PIN kamu")
+                    st.caption("PIN = 6 digit terakhir NIM/NIS kamu.")
                     kirim = st.form_submit_button("Masuk", type="primary", width="stretch")
                 if kirim and not nama:
                     st.error("Pilih nama peserta dulu.")
