@@ -277,21 +277,32 @@ def test_logbook_diajukan_lalu_disetujui_dan_masuk_progres(eng):
 def test_logbook_ditolak_validasi(eng, kwargs, cari):
     isi = dict(tanggal=date(2026, 11, 5), uraian=URAIAN, durasi=2)
     isi.update(kwargs)
+    pid = A.tambah_paket(eng, DIV_A, "1", "Paket uji", MULAI, SELESAI, 40)             # durasi hanya divalidasi untuk kegiatan paket kerja
     with pytest.raises(ValueError, match=cari):
-        A.tambah_logbook(eng, "P0", isi["tanggal"], isi["uraian"], isi["durasi"], now=JUM)
+        A.tambah_logbook(eng, "P0", isi["tanggal"], isi["uraian"], isi["durasi"], pid, now=JUM)
     assert A.daftar_logbook(eng).empty
 
 
+def test_logbook_tanpa_paket_tidak_butuh_durasi(eng):
+    lid = A.tambah_logbook(eng, "P0", date(2026, 11, 5), URAIAN, 0, now=JUM)          # durasi diabaikan, bukan ditolak
+    A.tambah_logbook(eng, "P0", date(2026, 11, 5), URAIAN + " lagi", 9, now=JUM)       # nilai apa pun disimpan 0
+    d = A.daftar_logbook(eng, nama="P0")
+    assert list(d["durasi_jam"]) == [0.0, 0.0] and d["paket_id"].isna().all()
+    A.ubah_logbook(eng, lid, "P0", URAIAN + " direvisi", 5, now=JUM)
+    assert A.daftar_logbook(eng, nama="P0").query("id == @lid").iloc[0]["durasi_jam"] == 0.0
+
+
 def test_logbook_batas_12_jam_per_hari_menghitung_yang_tidak_ditolak(eng):
+    pid = A.tambah_paket(eng, DIV_A, "1", "Paket uji", MULAI, SELESAI, 40)
     t = date(2026, 11, 5)
-    A.tambah_logbook(eng, "P0", t, URAIAN, 8, now=JUM)
+    A.tambah_logbook(eng, "P0", t, URAIAN, 8, pid, now=JUM)
     with pytest.raises(ValueError, match="melebihi 12"):
-        A.tambah_logbook(eng, "P0", t, URAIAN + " tambahan", 5, now=JUM)
-    A.tambah_logbook(eng, "P0", t, URAIAN + " tambahan", 4, now=JUM)                 # pas 12
-    A.tambah_logbook(eng, "P1", t, URAIAN, 8, now=JUM)                               # peserta lain tidak terpengaruh
+        A.tambah_logbook(eng, "P0", t, URAIAN + " tambahan", 5, pid, now=JUM)
+    A.tambah_logbook(eng, "P0", t, URAIAN + " tambahan", 4, pid, now=JUM)                 # pas 12
+    A.tambah_logbook(eng, "P1", t, URAIAN, 8, pid, now=JUM)                               # peserta lain tidak terpengaruh
     d = A.daftar_logbook(eng, nama="P0")
     A.tinjau_logbook(eng, int(d[d["durasi_jam"] == 8].iloc[0]["id"]), "ditolak", "perlu diperbaiki lagi", "Admin", "admin")
-    A.tambah_logbook(eng, "P0", t, URAIAN + " pengganti", 6, now=JUM)               # jam yang ditolak tidak dihitung lagi
+    A.tambah_logbook(eng, "P0", t, URAIAN + " pengganti", 6, pid, now=JUM)               # jam yang ditolak tidak dihitung lagi
 
 
 def test_logbook_paket_harus_dari_divisi_sendiri(eng):
@@ -303,12 +314,13 @@ def test_logbook_paket_harus_dari_divisi_sendiri(eng):
 
 
 def test_ubah_dan_hapus_hanya_milik_sendiri_dan_belum_disetujui(eng):
-    lid = A.tambah_logbook(eng, "P0", date(2026, 11, 5), URAIAN, 2, now=JUM)
+    pid = A.tambah_paket(eng, DIV_A, "1", "Paket uji", MULAI, SELESAI, 40)
+    lid = A.tambah_logbook(eng, "P0", date(2026, 11, 5), URAIAN, 2, pid, now=JUM)
     with pytest.raises(ValueError, match="tidak ditemukan"):                          # milik orang lain
-        A.ubah_logbook(eng, lid, "P1", URAIAN + " dibajak", 3, now=JUM)
+        A.ubah_logbook(eng, lid, "P1", URAIAN + " dibajak", 3, pid, now=JUM)
     with pytest.raises(ValueError, match="tidak ditemukan"):
         A.hapus_logbook(eng, lid, "P1")
-    A.ubah_logbook(eng, lid, "P0", URAIAN + " direvisi", 3, now=JUM)
+    A.ubah_logbook(eng, lid, "P0", URAIAN + " direvisi", 3, pid, now=JUM)
     d = A.daftar_logbook(eng, nama="P0").iloc[0]
     assert d["uraian"].endswith("direvisi") and d["durasi_jam"] == 3 and d["status"] == "diajukan"
     A.tinjau_logbook(eng, lid, "disetujui", "", "Admin", "admin")

@@ -221,8 +221,8 @@ def grafik_gantt(df: pd.DataFrame, hari_ini: date):
 # ------------------------------------------------------------------
 def validasi_logbook(tanggal: date, hari_ini: date, uraian: str, durasi: float, jam_lain: float = 0.0,
                      hari_libur=HARI_LIBUR_DEFAULT, maks_mundur: int = 14, maks_per_hari: float = 12.0,
-                     libur_khusus=()) -> list[str]:
-    """Daftar pesan kesalahan (kosong = valid)."""
+                     libur_khusus=(), butuh_durasi: bool = True) -> list[str]:
+    """Daftar pesan kesalahan (kosong = valid). butuh_durasi=False: kegiatan di luar paket kerja, durasi tidak dicatat."""
     errs = []
     if tanggal > hari_ini:
         errs.append("Tanggal tidak boleh di masa depan.")
@@ -237,7 +237,9 @@ def validasi_logbook(tanggal: date, hari_ini: date, uraian: str, durasi: float, 
         errs.append(f"Uraian kegiatan maksimal 1000 karakter (sekarang {len(u)}).")
     elif len(u.split()) < 3:
         errs.append("Uraian kegiatan minimal 3 kata.")
-    if not (0.5 <= durasi <= 10) or durasi * 2 != round(durasi * 2):
+    if not butuh_durasi:
+        pass
+    elif not (0.5 <= durasi <= 10) or durasi * 2 != round(durasi * 2):
         errs.append("Durasi 0,5 sampai 10 jam, kelipatan 0,5.")
     elif jam_lain + durasi > maks_per_hari:
         errs.append(f"Total jam pada tanggal itu melebihi {maks_per_hari:g} jam (sudah ada {jam_lain:g} jam).")

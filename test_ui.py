@@ -73,11 +73,11 @@ def test_peserta_tulis_logbook_validasi_dan_daftar(ui):
     assert any("minimal 15" in e.value for e in at.error) and A.daftar_logbook(ui).empty        # ditolak, tidak tersimpan
     assert at.text_area(key="lb_uraian").value == "pendek"                                       # ketikan peserta TIDAK hilang
     at.text_area(key="lb_uraian").set_value("Menyusun rekap data nasabah dan memeriksa angkanya")
-    at.number_input(key="lb_durasi").set_value(5.0)
+    assert not at.number_input                                                                   # tanpa paket kerja: tidak ada kolom durasi
     at.button(key="lb_kirim").click().run()
     tanpa_error(at)
     d = A.daftar_logbook(ui).iloc[0]
-    assert d["nama"] == "Andi" and d["status"] == "diajukan" and d["durasi_jam"] == 5 and d["divisi"] == "Divisi Umum"
+    assert d["nama"] == "Andi" and d["status"] == "diajukan" and d["durasi_jam"] == 0 and d["divisi"] == "Divisi Umum"
     assert at.text_area(key="lb_uraian").value == "" and any("diajukan" in s.value for s in at.success)   # dikosongkan setelah berhasil
     for sub in ("Daftar", "Progres"):
         at.radio(key="lb_sub").set_value(sub).run()
@@ -200,3 +200,16 @@ def test_admin_tambah_pembimbing_lewat_form_dan_tercatat(ui):
     assert A.get_pembimbing(ui, "Pak Anto")["divisi"] == "Divisi Kepatuhan"
     assert "pembimbing.tambah" in list(A.daftar_audit(ui, 50)["aksi"])
     assert at.text_input(key="pb_nama").value == ""                                   # dikosongkan setelah berhasil
+
+
+def test_durasi_logbook_muncul_hanya_bila_paket_dipilih(ui):
+    from datetime import date
+    A.catat_persetujuan(ui, "Andi")
+    pid = A.tambah_paket(ui, "Divisi Umum", "1", "Paket uji", date(2026, 1, 1), date(2026, 12, 31), 40)
+    at = jalan(peran="user", nama_login="Andi", tab="logbook")
+    assert not at.number_input
+    at.selectbox(key="lb_paket").set_value(pid).run()
+    tanpa_error(at)
+    assert at.number_input(key="lb_durasi")
+    at.selectbox(key="lb_paket").set_value(None).run()
+    assert not at.number_input
