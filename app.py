@@ -106,6 +106,7 @@ DIVISI_GEDUNG = {
     "Divisi Syariah": "B",
     "Divisi Manajemen Risiko": "B",
     "Divisi SKAI": "B",
+    "DCS (DEKOM)": "B",
 }
 
 # Jendela waktu absen (WITA). Di luar jam ini absen ditolak. Izin bisa kapan saja.
