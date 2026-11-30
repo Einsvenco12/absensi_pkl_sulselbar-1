@@ -4057,9 +4057,9 @@ CSS_REKAP = """
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(7) { flex: 1.5 1 0 !important; }
 .st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):nth-child(8) { flex: 1.4 1 0 !important; }
 /* kolom absen masuk/pulang: jam di tengah, tombol kamera kecil (hanya ikonnya yang bisa ditekan) di tepi kanan sel */
-.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(7)) > [data-testid="stVerticalBlock"] { flex-direction: row !important; align-items: center !important; justify-content: center; gap: 4px !important; flex-wrap: nowrap !important; width: 100%; }
-.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(7)) > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(.rk-v) { flex: 1 1 auto; width: auto !important; min-width: 0; }
-.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(7)) > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(button) { flex: 0 0 26px; width: 26px !important; }
+.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) > [data-testid="stVerticalBlock"] { flex-direction: row !important; align-items: center !important; justify-content: center; gap: 4px !important; flex-wrap: nowrap !important; width: 100%; }
+.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(.rk-v) { flex: 1 1 auto; width: auto !important; min-width: 0; }
+.st-key-detail_tabel :is([data-testid="stColumn"], [data-testid="column"]):is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(button) { flex: 0 0 26px; width: 26px !important; }
 .st-key-adminbody .st-key-detail_tabel button[kind="secondary"] { color: var(--biru) !important; }
 .st-key-adminbody .st-key-detail_tabel button[kind="secondary"] [data-testid="stIconMaterial"] { font-size: 15px !important; }
 /* pop-up foto absen: lebarnya sedikit lebih dari setengah lebar layar (HP), maksimal 380px di layar lebar */
@@ -4203,6 +4203,9 @@ def detail_absensi_peserta(df, nama):
         masuk = g[(g["jenis"] == "masuk") & (g["status"] == "berhasil")]
         pulang = g[(g["jenis"] == "pulang") & (g["status"] == "berhasil")]
         izin_g, cuti_g = g[g["jenis"] == "izin"], g[g["jenis"] == "cuti"]
+        tanda_izin, jam_izin = "", ""                               # untuk tombol foto izin di tabel detail
+        if not izin_g.empty:
+            jam_izin = str(izin_g["jam"].iloc[0])[:5]
         if not masuk.empty:
             jam = masuk["jam"].iloc[0]
             status = "Terlambat" if terlambat(jam) else "Hadir"
@@ -4212,11 +4215,13 @@ def detail_absensi_peserta(df, nama):
             ket = "-"
             if not izin_g.empty:                                    # izin sebentar: tetap hadir, tapi dihitung & dicatat sebagai izin
                 izin += 1
+                tanda_izin = "sebentar"
                 al = izin_g["alasan"].iloc[0]
                 ket = f"Izin: {al.strip()}" if isinstance(al, str) and al.strip() else "Izin"
         elif not izin_g.empty or not cuti_g.empty:
             status = "Izin: Tidak Hadir"
             izin_th += 1
+            tanda_izin = "tidak_hadir" if not izin_g.empty else ""
             jam, jarak = "", None
             alasan = (izin_g if not izin_g.empty else cuti_g)["alasan"].iloc[0]
             ket = alasan if isinstance(alasan, str) and alasan.strip() else "-"
@@ -4235,20 +4240,35 @@ def detail_absensi_peserta(df, nama):
             "Absen masuk": jam[:5] if jam else "-", "Status": status,
             "Jarak (m)": "-" if jarak is None or pd.isna(jarak) else str(int(round(jarak))), "Keterangan": ket,
             "Absen pulang": pulang["jam"].iloc[0][:5] if not pulang.empty else "-", "Uang makan": _rp(uang_hari),
+            "_izin": tanda_izin, "_jam_izin": jam_izin,
         })
-    kolom = ["_tgl", "Tanggal", "Absen masuk", "Status", "Jarak (m)", "Keterangan", "Absen pulang", "Uang makan"]
+    kolom = ["_tgl", "Tanggal", "Absen masuk", "Status", "Jarak (m)", "Keterangan", "Absen pulang", "Uang makan", "_izin", "_jam_izin"]
     return pd.DataFrame(baris, columns=kolom), {"hadir": hadir, "terlambat": telat, "izin": izin, "izin_th": izin_th, "uang": uang}
 
 
 def foto_absen_satu(eng, nama, tanggal, jenis):
-    """Foto SATU absen (jenis 'masuk' atau 'pulang') milik satu peserta di satu tanggal; None kalau tidak ada.
-    Hanya absen yang berhasil punya foto. Foto diambil saat dibutuhkan (dibuka lewat pop-up), bukan ikut dimuat di tabel."""
-    q = select(absensi_t.c.foto, absensi_t.c.foto_path).where(and_(
-        absensi_t.c.nama == nama, absensi_t.c.tanggal == tanggal, absensi_t.c.status == "berhasil",
-        absensi_t.c.jenis == jenis)).order_by(absensi_t.c.id).limit(1)
+    """Foto SATU absen (jenis 'masuk', 'pulang', atau 'izin') milik satu peserta di satu tanggal; None kalau tidak ada.
+    Absen masuk/pulang hanya yang berhasil; foto izin tersimpan dengan status 'izin'. Foto diambil saat dibutuhkan (dibuka lewat pop-up),
+    bukan ikut dimuat di tabel."""
+    syarat = [absensi_t.c.nama == nama, absensi_t.c.tanggal == tanggal, absensi_t.c.jenis == jenis]
+    if jenis != "izin":
+        syarat.append(absensi_t.c.status == "berhasil")
+    q = select(absensi_t.c.foto, absensi_t.c.foto_path).where(and_(*syarat)).order_by(absensi_t.c.id).limit(1)
     with eng.connect() as c:
         r = c.execute(q).mappings().first()
     return ambil_foto(r["foto"], r["foto_path"]) if r else None
+
+
+def tanggal_izin_berfoto(eng, nama, tahun, bulan):
+    """Set tanggal (ISO) bulan itu yang punya izin BERFOTO milik satu peserta (izin lama tanpa foto tidak dapat tombol kamera)."""
+    q = select(absensi_t.c.tanggal).where(and_(
+        absensi_t.c.nama == nama, absensi_t.c.jenis == "izin", absensi_t.c.tanggal.like(f"{tahun:04d}-{bulan:02d}-%"),
+        or_(absensi_t.c.foto_path.isnot(None), absensi_t.c.foto.isnot(None))))
+    try:
+        with eng.connect() as c:
+            return {r[0] for r in c.execute(q).all()}
+    except SQLAlchemyError:
+        return set()
 
 
 def _html_kartu_rekap(aktif, r, label_periode):
@@ -4367,7 +4387,7 @@ def siapkan_foto_bulan(eng, nama, tahun, bulan):
         return
     q = select(absensi_t.c.foto_path).where(and_(
         absensi_t.c.nama == nama, absensi_t.c.tanggal.like(f"{tahun:04d}-{bulan:02d}-%"),
-        absensi_t.c.status == "berhasil", absensi_t.c.foto_path.isnot(None)))
+        or_(absensi_t.c.status == "berhasil", absensi_t.c.jenis == "izin"), absensi_t.c.foto_path.isnot(None)))
     try:
         with eng.connect() as c:
             daftar = [r[0] for r in c.execute(q).all()]
@@ -4378,9 +4398,10 @@ def siapkan_foto_bulan(eng, nama, tahun, bulan):
     st.session_state[kunci] = sekarang
 
 
-def _tabel_detail_absen(eng, nama, tabel):
+def _tabel_detail_absen(eng, nama, tabel, izin_foto=frozenset()):
     """Tabel detail absensi satu peserta. Di kolom 'Absen masuk' dan 'Absen pulang', jam diikuti tombol kamera kecil di tepi kanan
-    sel: ditekan, foto absen itu muncul di pop-up. Yang bisa ditekan hanya ikon kameranya, bukan jamnya."""
+    sel: ditekan, foto absen itu muncul di pop-up. Yang bisa ditekan hanya ikon kameranya, bukan jamnya.
+    Izin berfoto juga punya tombol kamera di samping kanan tulisan izin: kolom Status (Izin: Tidak Hadir) atau Keterangan (izin sebentar)."""
     lebar = [1, 3, 3, 3, 2, 4, 3, 3]
     judul = ["No", "Tanggal", "Absen masuk", "Status", "Jarak (m)", "Keterangan", "Absen pulang", "Uang makan"]
     with st.container(key="detail_tabel", height=min(420, 44 + 40 * len(tabel))):
@@ -4395,9 +4416,14 @@ def _tabel_detail_absen(eng, nama, tabel):
                 k.markdown(f'<div class="rk-v">{jam}</div>', unsafe_allow_html=True)
                 if jam != "-" and k.button("", key=f"dt_{jenis}_{r['_tgl']}", icon=":material/photo_camera:"):
                     _popup_foto_absen(eng, nama, r["_tgl"], jenis, jam)
+            ada_foto_izin = bool(r["_izin"]) and r["_tgl"] in izin_foto
             kol[3].markdown(f'<div class="rk-v">{esc(r["Status"])}</div>', unsafe_allow_html=True)
+            if ada_foto_izin and r["_izin"] == "tidak_hadir" and kol[3].button("", key=f"dt_izin_{r['_tgl']}", icon=":material/photo_camera:"):
+                _popup_foto_absen(eng, nama, r["_tgl"], "izin", r["_jam_izin"])
             kol[4].markdown(f'<div class="rk-v">{r["Jarak (m)"]}</div>', unsafe_allow_html=True)
             kol[5].markdown(f'<div class="rk-v rk-kiri">{esc(r["Keterangan"])}</div>', unsafe_allow_html=True)
+            if ada_foto_izin and r["_izin"] == "sebentar" and kol[5].button("", key=f"dt_izin_{r['_tgl']}", icon=":material/photo_camera:"):
+                _popup_foto_absen(eng, nama, r["_tgl"], "izin", r["_jam_izin"])
             kol[7].markdown(f'<div class="rk-v">{r["Uang makan"]}</div>', unsafe_allow_html=True)
 
 
@@ -4431,7 +4457,7 @@ def _halaman_detail_rekap(eng, df, nama, tahun, bulan):
         st.info("Tidak ada absen yang berhasil, izin, atau cuti untuk peserta ini di bulan tersebut.")
     else:
         siapkan_foto_bulan(eng, nama, tahun, bulan)
-        _tabel_detail_absen(eng, nama, tabel)
+        _tabel_detail_absen(eng, nama, tabel, tanggal_izin_berfoto(eng, nama, tahun, bulan))
     aman = re.sub(r"[^A-Za-z0-9]+", "_", nama).strip("_")
     try:
         data = excel_template_bytes(eng, df, tahun, bulan, [nama])
