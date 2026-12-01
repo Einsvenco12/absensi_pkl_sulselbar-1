@@ -112,7 +112,7 @@ DIVISI_GEDUNG = {
 }
 
 # Jendela waktu absen (WITA). Di luar jam ini absen ditolak. Izin bisa kapan saja.
-JAM_MASUK_BUKA, JAM_MASUK_TUTUP = dtime(6, 0), dtime(12, 30)
+JAM_MASUK_BUKA, JAM_MASUK_TUTUP = dtime(6, 0), dtime(23, 30)
 JAM_PULANG_BUKA, JAM_PULANG_TUTUP = dtime(12, 30), dtime(18, 0)
 # Pulang SEBELUM jam ini = "pulang awal": wajib mengisi alasan, dan uang makan baru diberikan setelah admin menyetujui alasannya.
 # Mulai jam ini pulang seperti biasa (tanpa alasan, uang makan langsung diberikan).
