@@ -1620,8 +1620,9 @@ def excel_template_bytes(eng, df_bulan, tahun, bulan, daftar_nama):
 BULAN_FOTO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 # Alamat yang dicetak di foto, per gedung (satu baris per elemen). Sesuaikan bila alamat Gedung B berbeda dari Gedung A.
 ALAMAT_FOTO = {
-    "A": ("Jalan Cendrawasih No. 18", "Makassar", "South Sulawesi 90125", "Indonesia"),
-    "B": ("Jalan Cendrawasih No. 18", "Makassar", "South Sulawesi 90125", "Indonesia"),
+    "A": ("Jalan DR. Ratulangi No.16", "Makassar", "Sulawesi Selatan 90114", "Indonesia"),
+    "B": ("Jalan Merpati No.20-10", "Makassar", "Sulawesi Selatan 90113", "Indonesia"),
+    "DUM": ("Jalan Kasuari", "Makassar", "Sulawesi Selatan 90125", "Indonesia"), 
 }
 
 
