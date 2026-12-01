@@ -1742,6 +1742,11 @@ def status_wajah():
     return True, f"OpenCV {cv2.__version__}"
 
 
+# Toleransi verifikasi wajah. Bingkai oval di layar hanya PANDUAN; pendeteksi wajah memberi kotak yang tak selalu pas di tengah.
+BATAS_POSISI_WAJAH = 1.35           # kuadrat jarak pusat wajah ke pusat oval (dinormalisasi ke jari-jari oval); 1.0 = tepat di tepi oval
+RASIO_WAJAH_MIN, RASIO_WAJAH_MAX = 0.35, 1.40   # lebar wajah terhadap lebar oval
+
+
 def ukuran_oval(lebar, tinggi):
     """Ukuran bingkai oval yang digambar di layar kamera (sama dengan CSS): tinggi maks 78% frame,
     lebar maks 62% frame, rasio lebar:tinggi 0.78."""
@@ -1761,7 +1766,9 @@ def _iou(a, b):
 
 def periksa_wajah(data: bytes):
     """(ok, pesan). Foto valid kalau ada wajah menghadap depan yang pas di dalam bingkai oval.
-    Wajah dihitung hanya jika dua pendeteksi sepakat (mengurangi deteksi palsu); kemiringan sampai ~24 derajat dicoba."""
+    Wajah dihitung bila SALAH SATU dari dua pendeteksi menemukannya. (Dulu keduanya harus sepakat; di cahaya redup/backlight itu
+    menolak banyak wajah asli, sedangkan satu pendeteksi saja tidak menambah non-wajah yang lolos pada pengujian.)
+    Kemiringan sampai ~24 derajat dicoba."""
     kaskade = kaskade_wajah()
     if not kaskade:
         return False, "Verifikasi wajah belum aktif di server. Hubungi admin."
@@ -1790,26 +1797,24 @@ def periksa_wajah(data: bytes):
             [tuple(int(v) for v in f) for f in c.detectMultiScale(gray, 1.1, 5, minSize=(min_sisi, min_sisi))]
             for c in kaskade
         ]
-        if len(per_pendeteksi) > 1:
-            kandidat = [f for f in per_pendeteksi[0] if any(_iou(f, g) > 0.4 for g in per_pendeteksi[1])]
-        else:
-            kandidat = per_pendeteksi[0]
+        kandidat = [f for daftar in per_pendeteksi for f in daftar]
         for x, y, w, h in kandidat:
             cx, cy = x + w / 2, y + h / 2
             if sudut:
                 cx, cy = Mi @ np.array([cx, cy, 1.0])
             dx, dy = (cx - lebar / 2) / (ow / 2), (cy - tinggi / 2) / (oh / 2)
             jarak, rasio = dx * dx + dy * dy, w / ow
-            if jarak <= 1.0 and 0.40 <= rasio <= 1.30:
+            if jarak <= BATAS_POSISI_WAJAH and RASIO_WAJAH_MIN <= rasio <= RASIO_WAJAH_MAX:
                 return True, "ok"                    # ada wajah yang pas di dalam bingkai
             if terdekat is None or jarak < terdekat[0]:
                 terdekat = (jarak, rasio)
 
     if terdekat is None:
-        return False, "Wajah tidak terdeteksi. Pastikan wajahmu terlihat jelas menghadap kamera dan cahaya cukup."
-    if terdekat[0] > 1.0:
+        return False, ("Wajah tidak terdeteksi. Hadap lurus ke kamera, pastikan cahaya cukup dan tidak membelakangi sumber cahaya, "
+                       "serta lepas masker atau kacamata gelap.")
+    if terdekat[0] > BATAS_POSISI_WAJAH:
         return False, "Posisikan wajahmu tepat di dalam bingkai oval."
-    if terdekat[1] < 0.40:
+    if terdekat[1] < RASIO_WAJAH_MIN:
         return False, "Wajah terlalu jauh. Dekatkan wajah ke kamera sampai memenuhi bingkai oval."
     return False, "Wajah terlalu dekat. Mundurkan sedikit sampai wajah pas di dalam bingkai oval."
 

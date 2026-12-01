@@ -127,7 +127,7 @@ def _arr(data):
 
 def test_format_teks_foto_seperti_contoh():
     t = A.teks_foto(datetime(2026, 11, 6, 10, 33, 54), "A")
-    assert t == ["6 Nov 2026 at 10.33.54", "Jalan Cendrawasih No. 18", "Makassar", "South Sulawesi 90125", "Indonesia"]
+    assert t == ["6 Nov 2026 at 10.33.54", *A.ALAMAT_FOTO["A"]]          # baris pertama: tanggal-jam; sisanya: alamat gedung (dari konfigurasi)
     assert A.teks_foto(datetime(2026, 12, 1, 7, 5, 9), "B")[0] == "1 Dec 2026 at 07.05.09"     # hari tanpa nol, jam dua digit
     assert A.teks_foto(datetime(2026, 5, 31, 17, 0, 0), "?")[1:] == list(A.ALAMAT_FOTO["A"])     # gedung tak dikenal -> alamat A
 
