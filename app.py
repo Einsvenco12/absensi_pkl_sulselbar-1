@@ -75,6 +75,7 @@ UANG_MAKAN = 15000
 GEDUNG_COORD = {
     "A": (-5.150070542826675, 119.41568236911743),  # (latitude, longitude)
     "B": (-5.150163347858429, 119.41329137592547),  # (latitude, longitude)
+    "DUM": (-5.151640, 119.414201),  # (latitude, longitude)
 }
 
 RADIUS_METER = 200  # toleransi jarak dari titik gedung (meter)
@@ -99,7 +100,7 @@ DIVISI_GEDUNG = {
     "Divisi Teknologi dan Informasi": "A",
     "Divisi International Banking": "A",
     "Divisi Digitalisasi dan Layanan": "A",
-    "Divisi Umum": "A",
+    "Divisi Umum": "DUM",
     "Divisi Dana Pensiun Lembaga Keuangan (DPLK)": "A",
     # Gedung B
     "Divisi Kepatuhan": "B",
