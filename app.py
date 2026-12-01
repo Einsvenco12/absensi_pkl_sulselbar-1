@@ -6371,6 +6371,22 @@ def ringkasan_rating(eng):
     return {"n": n, "rata": rata, "sebaran": sebaran, "n_peserta": int(n_peserta)}
 
 
+def hapus_rating(eng, bintang=None, aktor="admin"):
+    """Admin menghapus rating permanen: semua (bintang=None) atau hanya yang bernilai `bintang` (1-5). Mengembalikan jumlah yang
+    dihapus. Karena rating tidak menampilkan pemberinya, admin memilih per nilai. Peserta yang ratingnya terhapus dianggap belum
+    menilai (diminta lagi, bisa menilai ulang). Ulasan tidak terpengaruh. Tercatat di audit (jumlah saja)."""
+    if bintang is not None and (isinstance(bintang, bool) or not isinstance(bintang, int) or not 1 <= bintang <= 5):
+        raise ValueError("Penilaian harus 1 sampai 5 bintang.")
+    q = delete(rating_aplikasi_t)
+    if bintang is not None:
+        q = q.where(rating_aplikasi_t.c.bintang == bintang)
+    with eng.begin() as c:
+        n = c.execute(q).rowcount or 0
+        if n:
+            _audit(c, aktor, "admin", "rating.hapus", "rating", {"bintang": bintang or "semua", "jumlah": n})
+    return n
+
+
 def daftar_ulasan(eng, status=None, limit=500):
     """Untuk admin. peserta_id sengaja tidak ikut dipilih supaya tidak muncul di layar maupun CSV."""
     q = (select(ulasan_t.c.id, ulasan_t.c.divisi, ulasan_t.c.kategori, ulasan_t.c.isi, ulasan_t.c.dibuat,
@@ -6407,6 +6423,17 @@ def ubah_status_ulasan(eng, ulasan_id, status, catatan="", aktor="admin"):
             raise ValueError("Ulasan tidak ditemukan.")
         c.execute(update(ulasan_t).where(ulasan_t.c.id == ulasan_id).values(status=status, catatan_admin=catatan or None))
         _audit(c, aktor, "admin", "ulasan.status", f"ulasan:{ulasan_id}", {"dari": lama[0], "ke": status})
+
+
+def hapus_ulasan(eng, ulasan_id, aktor="admin"):
+    """Admin menghapus satu ulasan secara permanen (isi, status, dan catatan hilang; juga hilang dari Profil pemberinya).
+    Tercatat di audit tanpa isi ulasan. Rating tidak terpengaruh."""
+    with eng.begin() as c:
+        ada = c.execute(select(ulasan_t.c.id, ulasan_t.c.kategori).where(ulasan_t.c.id == ulasan_id)).first()
+        if ada is None:
+            raise ValueError("Ulasan tidak ditemukan.")
+        c.execute(delete(ulasan_t).where(ulasan_t.c.id == ulasan_id))
+        _audit(c, aktor, "admin", "ulasan.hapus", f"ulasan:{ulasan_id}", {"kategori": ada[1]})
 
 
 def _perlu_umpan_balik_sesi(eng, nama):
@@ -6543,6 +6570,24 @@ def halaman_umpan_balik(eng):
         urut = (5, 4, 3, 2, 1)
         tabel_rapi(pd.DataFrame({"Penilaian": [_bintang(b) for b in urut], "Jumlah": [ring["sebaran"][b] for b in urut]}),
                      width="stretch", hide_index=True)
+        with st.popover("Hapus rating", icon=":material/delete:"):
+            st.caption("Rating dihapus permanen. Peserta yang ratingnya terhapus dianggap belum menilai, jadi akan diminta menilai "
+                       "lagi di aplikasi. Ulasan tidak ikut terhapus.")
+            pilihan = ["Semua rating", *[f"Hanya {b} bintang" for b in (1, 2, 3, 4, 5)]]
+            hapus_pilih = st.selectbox("Yang dihapus", pilihan, key="ub_rating_pilih")
+            hapus_konf = st.text_input("Ketik HAPUS (huruf besar) untuk konfirmasi", key="ub_rating_konfirmasi")
+            if st.button("Hapus rating", type="primary", key="ub_rating_hapus"):
+                if hapus_konf.strip() != "HAPUS":
+                    st.error("Ketik HAPUS (huruf besar) dulu untuk konfirmasi.")
+                else:
+                    try:
+                        n_hapus = hapus_rating(eng, None if hapus_pilih == pilihan[0] else pilihan.index(hapus_pilih))
+                    except SQLAlchemyError as e:
+                        st.error(pesan_db(e))
+                    else:
+                        st.session_state.pop("ub_rating_konfirmasi", None)
+                        notif(f"{n_hapus} rating dihapus.", ":material/delete:")
+                        st.rerun()
     if semua.empty:
         st.info("Belum ada ulasan.")
         return
@@ -6560,7 +6605,8 @@ def halaman_umpan_balik(eng):
             status_baru = kol_status.selectbox("Status", STATUS_ULASAN, index=STATUS_ULASAN.index(u.status), key=f"ub_st_{u.id}")
             catatan_lama = u.catatan_admin if isinstance(u.catatan_admin, str) else ""
             catatan = kol_catatan.text_input("Catatan tindak lanjut (terlihat oleh pemberi ulasan)", value=catatan_lama, max_chars=300, key=f"ub_cat_{u.id}")
-            if st.button("Simpan", key=f"ub_simpan_{u.id}"):
+            kol_simpan, kol_hapus, _ = st.columns([1, 1, 3])
+            if kol_simpan.button("Simpan", key=f"ub_simpan_{u.id}"):
                 try:
                     ubah_status_ulasan(eng, int(u.id), status_baru, catatan)
                 except ValueError as e:
@@ -6570,6 +6616,18 @@ def halaman_umpan_balik(eng):
                 else:
                     notif(f"Status ulasan disimpan: {status_baru}.")
                     st.rerun()
+            with kol_hapus.popover("Hapus", icon=":material/delete:"):
+                st.caption("Ulasan ini dihapus permanen, termasuk dari Profil pemberinya. Tidak bisa dibatalkan.")
+                if st.button("Ya, hapus ulasan", type="primary", key=f"ub_hapus_{u.id}"):
+                    try:
+                        hapus_ulasan(eng, int(u.id))
+                    except ValueError as e:
+                        st.error(str(e))
+                    except SQLAlchemyError as e:
+                        st.error(pesan_db(e))
+                    else:
+                        notif("Ulasan dihapus.", ":material/delete:")
+                        st.rerun()
 
 
 # ------------------------------------------------------------------
