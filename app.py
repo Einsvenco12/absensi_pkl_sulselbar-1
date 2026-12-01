@@ -7,7 +7,7 @@ Fitur:
 - Login PIN per peserta (dibuat admin)
 - Cek lokasi: harus di sekitar gedung yang terdaftar untuk peserta (A / B)
 - Setiap peserta juga punya Divisi (dipilih dari daftar, Gedung ikut otomatis)
-- Jam absen: masuk 06:00-12:30 (sampai 08:00 tidak terlambat, lewat itu terlambat), pulang 12:30-18:00 (WITA).
+- Jam absen: masuk 06:00-12:30 (sampai 08:00 tidak terlambat, lewat itu terlambat), pulang terbuka setelah absen masuk sampai 18:00 (WITA).
   Uang makan didapat saat absen pulang, termasuk yang masuknya terlambat.
   Pulang SEBELUM 16:50 = pulang awal: wajib mengisi alasan, uang makan menunggu persetujuan admin (Rekap > Pulang Awal).
   Izin: pilih "Izin sebentar" (hari ini, wajib sudah absen masuk, belum pulang) atau "Izin tidak masuk" (hari ini sampai 30 hari ke depan,
@@ -102,6 +102,7 @@ DIVISI_GEDUNG = {
     "Divisi Digitalisasi dan Layanan": "A",
     "Divisi Umum": "DUM",
     "Divisi Dana Pensiun Lembaga Keuangan (DPLK)": "A",
+    "Divisi UPPK": "A",
     # Gedung B
     "Divisi Kepatuhan": "B",
     "Divisi Dana dan Jasa": "B",
@@ -113,7 +114,9 @@ DIVISI_GEDUNG = {
 
 # Jendela waktu absen (WITA). Di luar jam ini absen ditolak. Izin bisa kapan saja.
 JAM_MASUK_BUKA, JAM_MASUK_TUTUP = dtime(6, 0), dtime(12, 30)
-JAM_PULANG_BUKA, JAM_PULANG_TUTUP = dtime(12, 30), dtime(18, 0)
+# Absen pulang terbuka begitu peserta sudah absen masuk (tidak menunggu jam tertentu). Karena absen masuk paling cepat dibuka
+# pukul JAM_MASUK_BUKA, batas bukanya disamakan dengan itu; syarat "sudah absen masuk" dicek terpisah di proses_absen/_form_absen.
+JAM_PULANG_BUKA, JAM_PULANG_TUTUP = JAM_MASUK_BUKA, dtime(18, 0)
 # Pulang SEBELUM jam ini = "pulang awal": wajib mengisi alasan, dan uang makan baru diberikan setelah admin menyetujui alasannya.
 # Mulai jam ini pulang seperti biasa (tanpa alasan, uang makan langsung diberikan).
 JAM_PULANG_NORMAL = dtime(16, 50)
@@ -3649,6 +3652,7 @@ SINGKATAN_DIVISI = {
     "DTI": "Divisi Teknologi dan Informasi", "DIB": "Divisi International Banking", "DDL": "Divisi Digitalisasi dan Layanan",
     "DUM": "Divisi Umum", "DCS (DEKOM)": "Divisi DCS (DEKOM)", "SKK": "Divisi Kepatuhan", "DJS": "Divisi Dana dan Jasa", "DSY": "Divisi Syariah",
     "SKMR": "Divisi Manajemen Risiko", "SKAI": "Divisi SKAI",
+    "UPPK": "Divisi UPPK",
 }
 KOLOM_IMPOR = ["Nama", "Divisi", "Gedung", "NIM/NISN", "No Rekening", "Universitas", "Jurusan", "Kelas/Semester",
                "Mulai PKL", "Selesai PKL"]

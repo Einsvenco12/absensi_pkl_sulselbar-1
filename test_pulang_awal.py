@@ -1,4 +1,4 @@
-"""Tes: absen pulang dibuka 12:30-18:00. Pulang sebelum 16:50 = "pulang awal": wajib alasan, uang makan menunggu
+"""Tes: absen pulang terbuka sejak sudah absen masuk (paling cepat 06:00) sampai 18:00. Pulang sebelum 16:50 = "pulang awal": wajib alasan, uang makan menunggu
 persetujuan admin (disetujui -> Rp15.000, ditolak -> Rp0). Mulai 16:50 pulang seperti biasa.
 Jalankan: pytest -q test_pulang_awal.py"""
 from datetime import datetime, time
@@ -41,7 +41,7 @@ def baris_pulang(eng):
 # Jam
 # ------------------------------------------------------------------
 def test_jendela_pulang_baru():
-    assert (A.JAM_PULANG_BUKA, A.JAM_PULANG_NORMAL, A.JAM_PULANG_TUTUP) == (time(12, 30), time(16, 50), time(18, 0))
+    assert (A.JAM_PULANG_BUKA, A.JAM_PULANG_NORMAL, A.JAM_PULANG_TUTUP) == (time(6, 0), time(16, 50), time(18, 0))
 
 
 @pytest.mark.parametrize("h, m, s, awal", [(12, 30, 0, True), (16, 49, 59, True), (16, 50, 0, False), (17, 5, 0, False), (18, 0, 0, False)])
@@ -49,9 +49,9 @@ def test_batas_pulang_awal_per_menit(h, m, s, awal):
     assert A.pulang_awal(jam(h, m, s)) is awal
 
 
-def test_pulang_sebelum_buka_dan_setelah_tutup_ditolak(siap):
+def test_pulang_setelah_tutup_ditolak(siap):
     eng, peserta, lat, lon = siap
-    for h, m in ((12, 29), (18, 1)):
+    for h, m in ((18, 1),):
         hasil = A.proses_absen(eng, "P0", peserta, "pulang", FOTO, lat, lon, now=jam(h, m), alasan="ada keperluan keluarga")
         assert hasil["level"] == "error" and "hanya dibuka" in hasil["pesan"]
     assert baris_pulang(eng) == []
@@ -231,8 +231,10 @@ def _sh_sudah_masuk():
 
 def test_tombol_dan_status_beranda_mengikuti_jendela_baru():
     sh = _sh_sudah_masuk()
+    judul, sub, aktif, _ = A.teks_tombol_absen(jam(8, 0), sh)        # sudah absen masuk -> absen pulang langsung terbuka
+    assert aktif and "alasan" in sub
     judul, sub, aktif, _ = A.teks_tombol_absen(jam(12, 29), sh)
-    assert not aktif and "12:30" in sub
+    assert aktif and "alasan" in sub
     judul, sub, aktif, _ = A.teks_tombol_absen(jam(14, 0), sh)
     assert aktif and "alasan" in sub
     judul, sub, aktif, _ = A.teks_tombol_absen(jam(16, 50), sh)
@@ -262,3 +264,14 @@ def test_migrasi_menambah_kolom_ke_tabel_absensi_lama(tmp_path):
         r = c.execute(select(A.absensi_t.c.uang_makan, A.absensi_t.c.tinjau_status)).one()
     assert tuple(r) == (15000, None)
     A._migrasi(eng)                                         # aman diulang
+
+
+def test_pulang_langsung_terbuka_setelah_masuk_tanpa_menunggu_jam(siap):
+    eng, peserta, lat, lon = siap
+    hasil = A.proses_absen(eng, "P0", peserta, "pulang", FOTO, lat, lon, now=jam(9, 0), alasan="ada keperluan keluarga")
+    assert hasil["level"] == "success"
+
+
+def test_divisi_uppk_gedung_a():
+    assert A.DIVISI_GEDUNG["Divisi UPPK"] == "A"
+    assert A._divisi_dari_teks("UPPK") == "Divisi UPPK"

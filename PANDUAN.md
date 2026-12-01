@@ -72,7 +72,7 @@ Izin (tanggal hari ini sampai 30 hari ke depan, alasan wajib): tidak perlu absen
 hadir dan alasan izin ditulis di kolom Izin. Hari izin tanpa absen masuk tidak dihitung "Tidak Hadir". Catatan cuti yang sudah ada di database tetap
 terbaca di rekap dan Excel ("Cuti: alasan"); kolom dan kartu Cuti di layar admin tetap ada tetapi akan terus 0 untuk data baru.
 
-**Pulang awal.** Absen pulang dibuka 12:30-18:00 WITA (`JAM_PULANG_BUKA`, `JAM_PULANG_TUTUP`). Pulang **sebelum 16:50** (`JAM_PULANG_NORMAL`) disebut
+**Pulang awal.** Absen pulang langsung terbuka begitu peserta sudah absen masuk, sampai 18:00 WITA (`JAM_PULANG_BUKA` = jam buka absen masuk 06:00, `JAM_PULANG_TUTUP`). Pulang **sebelum 16:50** (`JAM_PULANG_NORMAL`) disebut
 pulang awal: peserta wajib mengisi alasan (minimal 5 karakter, dicek di server), absennya tetap tercatat, tetapi uang makan hari itu Rp0 dan statusnya
 *menunggu*. Admin memutuskan di menu **Rekap** (bagian *Pulang Awal Menunggu Persetujuan*; Beranda admin menampilkan peringatan bila ada yang menunggu):
 **Setujui** mengisi uang makan Rp15.000, **Tolak** membiarkannya Rp0. Absennya tetap sah (hadir) apa pun keputusannya. Keputusan boleh diubah dan
