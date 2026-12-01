@@ -321,7 +321,7 @@ peserta_t = Table(
     "peserta", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("nama", String(100), nullable=False, unique=True),
-    Column("gedung", String(1), nullable=False),
+    Column("gedung", String(10), nullable=False),                # "A", "B", atau kode lokasi lain (mis. "DUM")
     Column("divisi", String(100), nullable=False, default=""),
     Column("pin_hash", String(200), nullable=False),            # scrypt (baru) atau SHA-256 64 hex (lama; ditingkatkan saat login berhasil)
     Column("no_rekening", String(40)),
@@ -593,12 +593,23 @@ def _migrasi(eng):
             if k["name"] == "pin_hash" and (getattr(k["type"], "length", None) or 0) < 200:
                 with eng.begin() as c:
                     c.execute(text("ALTER TABLE peserta ALTER COLUMN pin_hash TYPE VARCHAR(200)"))
+    if eng.dialect.name == "postgresql":      # kolom lama VARCHAR(1) tidak muat kode seperti "DUM"
+        for k in insp.get_columns("peserta"):
+            if k["name"] == "gedung" and (getattr(k["type"], "length", None) or 0) < 10:
+                with eng.begin() as c:
+                    c.execute(text("ALTER TABLE peserta ALTER COLUMN gedung TYPE VARCHAR(10)"))
     for tabel, daftar in perlu.items():
         ada = {k["name"] for k in insp.get_columns(tabel)}
         for kolom, tipe in daftar:
             if kolom not in ada:
                 with eng.begin() as c:
                     c.execute(text(f"ALTER TABLE {tabel} ADD COLUMN {kolom} {tipe}"))
+    # Gedung tersimpan per peserta saat didaftarkan, jadi mengubah DIVISI_GEDUNG/GEDUNG_COORD tidak otomatis mengubah peserta
+    # lama. Untuk divisi dengan lokasi khusus (bukan A/B, mis. Divisi Umum -> "DUM") selaraskan gedung peserta yang sudah ada.
+    with eng.begin() as c:
+        for divisi, g in DIVISI_GEDUNG.items():
+            if g not in ("A", "B"):
+                c.execute(text("UPDATE peserta SET gedung = :g WHERE divisi = :d AND gedung <> :g"), {"g": g, "d": divisi})
     with eng.begin() as c:    # isi peserta_id untuk riwayat lama (hanya yang namanya masih terdaftar)
         c.execute(text(
             "UPDATE absensi SET peserta_id = (SELECT p.id FROM peserta p WHERE p.nama = absensi.nama) "
@@ -613,7 +624,7 @@ def _migrasi(eng):
 
 
 @st.cache_resource
-def get_engine(versi_skema=11):
+def get_engine(versi_skema=12):
     url = url_database()
     sementara = False
     if url:
@@ -3715,8 +3726,8 @@ def siapkan_impor(df, nama_terdaftar, mulai_bawaan=None, selesai_bawaan=None):
             galat = "Nama sudah terdaftar (atau dobel di berkas)."
         elif not divisi:
             galat = f"Divisi/unit kerja '{str(r['Divisi']).strip()}' tidak dikenal."
-        elif gedung and gedung not in ("A", "B"):
-            galat = "Gedung harus A atau B."
+        elif gedung and gedung not in GEDUNG_COORD:
+            galat = "Gedung harus salah satu dari: " + ", ".join(GEDUNG_COORD) + "."
         else:
             gedung = gedung or DIVISI_GEDUNG[divisi]
             pin, galat = pin_dari_nim(r["NIM/NISN"])
