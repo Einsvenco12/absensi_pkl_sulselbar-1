@@ -318,3 +318,44 @@ def test_profil_tanpa_ulasan_tidak_menampilkan_daftar(ui):
     at = jalan(True, peran="user", nama_login="Andi", tab="profil")
     tanpa_error(at)
     assert [e for e in at.expander if e.label.startswith("Ulasan saya")] == []
+
+
+def test_hapus_ulasan_permanen_dan_tercatat_audit(eng):
+    A.simpan_ulasan(eng, "Andi", ULASAN, "absen")
+    A.simpan_ulasan(eng, "Sari", ULASAN, "logbook")
+    uid = int(A.daftar_ulasan(eng).iloc[0]["id"])
+    A.hapus_ulasan(eng, uid)
+    sisa = A.daftar_ulasan(eng)
+    assert len(sisa) == 1 and uid not in set(sisa["id"])
+    with eng.connect() as c:
+        rows = c.execute(text("SELECT aksi, objek, detail FROM audit_log WHERE aksi = 'ulasan.hapus'")).all()
+    assert len(rows) == 1 and rows[0][1] == f"ulasan:{uid}"
+    assert ULASAN not in str(rows[0][2])                      # isi ulasan tidak disalin ke audit
+
+
+def test_hapus_ulasan_tak_dikenal_ditolak(eng):
+    with pytest.raises(ValueError):
+        A.hapus_ulasan(eng, 9999)
+
+
+def test_hapus_rating_per_nilai_dan_semua(eng):
+    A.simpan_rating(eng, "Andi", 5)
+    A.simpan_rating(eng, "Sari", 2)
+    assert A.hapus_rating(eng, 2) == 1
+    ring = A.ringkasan_rating(eng)
+    assert ring["n"] == 1 and ring["sebaran"][5] == 1
+    assert A.rating_peserta(eng, "Sari") is None              # boleh menilai ulang
+    A.simpan_rating(eng, "Sari", 4)
+    assert A.hapus_rating(eng) == 2
+    assert A.ringkasan_rating(eng)["n"] == 0
+    assert A.hapus_rating(eng) == 0
+    with eng.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM audit_log WHERE aksi = 'rating.hapus'")).scalar() == 2   # hapus kosong tidak dicatat
+
+
+def test_hapus_rating_tidak_menyentuh_ulasan_dan_nilai_salah_ditolak(eng):
+    A.simpan_rating(eng, "Andi", 3, ULASAN, "absen")
+    A.hapus_rating(eng)
+    assert len(A.daftar_ulasan(eng)) == 1
+    with pytest.raises(ValueError):
+        A.hapus_rating(eng, 6)
