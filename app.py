@@ -101,6 +101,7 @@ DIVISI_GEDUNG = {
     "Divisi International Banking": "A",
     "Divisi Digitalisasi dan Layanan": "A",
     "Divisi Umum": "DUM",
+    "Divisi Umum (A)": "A",
     "Divisi Dana Pensiun Lembaga Keuangan (DPLK)": "A",
     "Divisi UPPK": "A",
     # Gedung B
